@@ -212,15 +212,19 @@ public final class Gateway {
         if (maxTok <= 0) maxTok = defaultOutput(model);
         payload.put("max_tokens", Math.min(maxTok, defaultOutput(model)));
         payload.put("stream", true);
-        payload.put("messages", converted.getJSONArray("messages"));
+        payload.put("messages", repairToolPairs(converted.getJSONArray("messages")));
         if (converted.has("system")) payload.put("system", converted.getString("system"));
         if (req.has("temperature") && !req.isNull("temperature")) payload.put("temperature", req.optDouble("temperature"));
         if (req.has("stop") && !req.isNull("stop")) payload.put("stop_sequences", req.opt("stop"));
-        if (req.has("tools")) {
-            JSONArray tools = openaiToolsToAnthropic(req.optJSONArray("tools"));
-            if (tools != null) payload.put("tools", tools);
+        Object reqTc = req.has("tool_choice") && !req.isNull("tool_choice") ? req.opt("tool_choice") : null;
+        if (!isToolChoiceNone(reqTc) && req.has("tools") && !req.isNull("tools")) {
+            JSONArray tools = sanitizeTools(openaiToolsToAnthropic(req.optJSONArray("tools")));
+            if (tools != null) {
+                payload.put("tools", tools);
+                Object tc = sanitizeToolChoice(reqTc, tools);
+                if (tc != null) payload.put("tool_choice", tc);
+            }
         }
-        if (req.has("tool_choice") && !req.isNull("tool_choice")) payload.put("tool_choice", req.opt("tool_choice"));
         payload.put("thinking", new JSONObject().put("type", "adaptive").put("display", "summarized"));
         payload.put("output_config", new JSONObject().put("effort", "medium"));
         payload.put("metadata", metadata(Store.randomUuidUpper()));
@@ -387,9 +391,16 @@ public final class Gateway {
             payload.put("model", model);
             payload.put("max_tokens", Math.min(req.optInt("max_tokens", 32000), defaultOutput(model)));
             payload.put("stream", true);
-            payload.put("messages", req.optJSONArray("messages") == null ? new JSONArray() : req.optJSONArray("messages"));
-            for (String k : new String[]{"system", "tools", "tool_choice", "temperature", "stop_sequences"}) {
+            payload.put("messages", repairToolPairs(req.optJSONArray("messages") == null ? new JSONArray() : req.optJSONArray("messages")));
+            for (String k : new String[]{"system", "temperature", "stop_sequences"}) {
                 if (req.has(k) && !req.isNull(k)) payload.put(k, req.opt(k));
+            }
+            Object antTc = req.has("tool_choice") && !req.isNull("tool_choice") ? req.opt("tool_choice") : null;
+            JSONArray antTools = isToolChoiceNone(antTc) ? null : sanitizeTools(req.optJSONArray("tools"));
+            if (antTools != null) {
+                payload.put("tools", antTools);
+                Object tc = sanitizeToolChoice(antTc, antTools);
+                if (tc != null) payload.put("tool_choice", tc);
             }
             payload.put("thinking", req.optJSONObject("thinking") != null ? req.optJSONObject("thinking")
                     : new JSONObject().put("type", "adaptive").put("display", "summarized"));
@@ -609,6 +620,162 @@ public final class Gateway {
     private static JSONObject lastObj(JSONArray a) {
         if (a == null || a.length() == 0) return null;
         return a.optJSONObject(a.length() - 1);
+    }
+
+    // Dia 上游只认固定工具名白名单，名单外工具名会让整单请求 400（unrecognized tool）。
+    private static final java.util.Set<String> ALLOWED_TOOLS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "PowerShell", "Read", "Skill", "Task",
+            "TodoWrite", "ToolSearch", "Write", "DeferredToolPlaceholder",
+            "mcp__dia-tools__fetch_web_content", "mcp__dia-tools__lookup_person", "mcp__dia-tools__open_tabs",
+            "mcp__dia-tools__read_chat", "mcp__dia-tools__read_tabs", "mcp__dia-tools__search_chats",
+            "mcp__dia-tools__search_dia_product_knowledge", "mcp__dia-tools__search_history",
+            "mcp__dia-tools__search_web", "mcp__dia-tools__upload_artifact"
+    ));
+
+    /** 过滤 tools 到上游白名单；返回 null 表示不发 tools。 */
+    private static JSONArray sanitizeTools(JSONArray tools) {
+        if (tools == null) return null;
+        JSONArray kept = new JSONArray();
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject t = tools.optJSONObject(i);
+            if (t == null) continue;
+            String name = t.optString("name", "");
+            if (ALLOWED_TOOLS.contains(name)) kept.put(t);
+            else Lg.w("dropped unsupported tool: " + name);
+        }
+        return kept.length() == 0 ? null : kept;
+    }
+
+    private static boolean isToolChoiceNone(Object tc) {
+        if (tc == null) return false;
+        if (tc instanceof String) return "none".equals(tc);
+        if (tc instanceof JSONObject) return "none".equals(((JSONObject) tc).optString("type", ""));
+        return false;
+    }
+
+    /** 规整 tool_choice；返回 null 表示不发 tool_choice。 */
+    private static Object sanitizeToolChoice(Object tc, JSONArray kept) {
+        if (tc == null) return null;
+        try {
+            if (tc instanceof String) {
+                String s = (String) tc;
+                if ("auto".equals(s) || "none".equals(s)) return null;
+                if ("required".equals(s)) return new JSONObject().put("type", "any");
+                return tc;
+            }
+            if (tc instanceof JSONObject) {
+                JSONObject o = (JSONObject) tc;
+                String type = o.optString("type", "");
+                if ("none".equals(type)) return null;
+                if ("tool".equals(type)) {
+                    String name = o.optString("name", "");
+                    boolean ok = false;
+                    if (kept != null) {
+                        for (int i = 0; i < kept.length(); i++) {
+                            JSONObject k = kept.optJSONObject(i);
+                            if (k != null && name.equals(k.optString("name", ""))) { ok = true; break; }
+                        }
+                    }
+                    if (!ok) return null;
+                }
+            }
+        } catch (Exception ignored) {}
+        return tc;
+    }
+
+    private static boolean hasToolResult(JSONArray blocks) {
+        if (blocks == null) return false;
+        for (int i = 0; i < blocks.length(); i++) {
+            JSONObject b = blocks.optJSONObject(i);
+            if (b != null && "tool_result".equals(b.optString("type", ""))) return true;
+        }
+        return false;
+    }
+
+    /** 修 tool_use / tool_result 配对：孤儿 tool_result 丢掉，缺结果的 tool_use 补一条错误结果。 */
+    private static JSONArray repairToolPairs(JSONArray messages) {
+        if (messages == null) return new JSONArray();
+        List<JSONObject> list = new ArrayList<>();
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject m = messages.optJSONObject(i);
+            if (m != null) list.add(m);
+        }
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < list.size(); i++) {
+            JSONObject msg = list.get(i);
+            JSONArray blocks = msg.optJSONArray("content");
+            if (blocks == null) { out.put(msg); continue; }
+            String role = msg.optString("role", "");
+            if ("assistant".equals(role)) {
+                out.put(msg);
+                JSONArray toolUses = new JSONArray();
+                for (int k = 0; k < blocks.length(); k++) {
+                    JSONObject b = blocks.optJSONObject(k);
+                    if (b != null && "tool_use".equals(b.optString("type", ""))) toolUses.put(b);
+                }
+                if (toolUses.length() == 0) continue;
+                JSONObject next = (i + 1 < list.size()) ? list.get(i + 1) : null;
+                JSONArray nextBlocks = next == null ? null : next.optJSONArray("content");
+                java.util.Set<String> answered = new java.util.HashSet<>();
+                if (nextBlocks != null) {
+                    for (int k = 0; k < nextBlocks.length(); k++) {
+                        JSONObject b = nextBlocks.optJSONObject(k);
+                        if (b != null && "tool_result".equals(b.optString("type", ""))) answered.add(b.optString("tool_use_id", ""));
+                    }
+                }
+                JSONArray patch = new JSONArray();
+                for (int k = 0; k < toolUses.length(); k++) {
+                    JSONObject b = toolUses.optJSONObject(k);
+                    if (b == null || answered.contains(b.optString("id", ""))) continue;
+                    try {
+                        JSONObject pr = new JSONObject();
+                        pr.put("type", "tool_result");
+                        pr.put("tool_use_id", b.optString("id", ""));
+                        pr.put("content", "(没有拿到这个工具的返回)");
+                        pr.put("is_error", true);
+                        patch.put(pr);
+                    } catch (Exception ignored) {}
+                }
+                if (patch.length() == 0) continue;
+                if (next != null && "user".equals(next.optString("role", "")) && hasToolResult(nextBlocks)) {
+                    for (int k = 0; k < patch.length(); k++) nextBlocks.put(patch.opt(k));
+                } else {
+                    try {
+                        JSONObject um = new JSONObject();
+                        um.put("role", "user");
+                        um.put("content", patch);
+                        list.add(i + 1, um);
+                    } catch (Exception ignored) {}
+                }
+                continue;
+            }
+            if ("user".equals(role) && hasToolResult(blocks)) {
+                JSONObject prev = out.length() > 0 ? out.optJSONObject(out.length() - 1) : null;
+                java.util.Set<String> prevIds = new java.util.HashSet<>();
+                if (prev != null) {
+                    JSONArray pb = prev.optJSONArray("content");
+                    if (pb != null) {
+                        for (int k = 0; k < pb.length(); k++) {
+                            JSONObject b = pb.optJSONObject(k);
+                            if (b != null && "tool_use".equals(b.optString("type", ""))) prevIds.add(b.optString("id", ""));
+                        }
+                    }
+                }
+                JSONArray kept = new JSONArray();
+                for (int k = 0; k < blocks.length(); k++) {
+                    JSONObject b = blocks.optJSONObject(k);
+                    if (b == null) { kept.put(b); continue; }
+                    if ("tool_result".equals(b.optString("type", "")) && !prevIds.contains(b.optString("tool_use_id", ""))) continue;
+                    kept.put(b);
+                }
+                if (kept.length() == 0) continue;
+                try { msg.put("content", kept); } catch (Exception ignored) {}
+                out.put(msg);
+                continue;
+            }
+            out.put(msg);
+        }
+        return out;
     }
 
     private static JSONArray openaiToolsToAnthropic(JSONArray tools) {
