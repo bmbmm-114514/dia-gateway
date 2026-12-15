@@ -216,9 +216,12 @@ public final class Gateway {
         if (maxTok <= 0) maxTok = defaultOutput(model);
         payload.put("max_tokens", Math.min(maxTok, defaultOutput(model)));
         payload.put("stream", true);
-        payload.put("messages", repairToolPairs(converted.getJSONArray("messages")));
+        payload.put("messages", ensureEndsWithUser(repairToolPairs(converted.getJSONArray("messages"))));
         if (converted.has("system")) payload.put("system", converted.getString("system"));
-        if (req.has("temperature") && !req.isNull("temperature")) payload.put("temperature", req.optDouble("temperature"));
+        if (req.has("temperature") && !req.isNull("temperature")) {
+            double t = req.optDouble("temperature", Double.NaN);
+            if (!Double.isNaN(t)) payload.put("temperature", clampTemperature(t));
+        }
         if (req.has("stop") && !req.isNull("stop")) payload.put("stop_sequences", req.opt("stop"));
         Object reqTc = req.has("tool_choice") && !req.isNull("tool_choice") ? req.opt("tool_choice") : null;
         if (!isToolChoiceNone(reqTc) && req.has("tools") && !req.isNull("tools")) {
@@ -413,9 +416,13 @@ public final class Gateway {
             payload.put("model", model);
             payload.put("max_tokens", Math.min(req.optInt("max_tokens", 32000), defaultOutput(model)));
             payload.put("stream", true);
-            payload.put("messages", repairToolPairs(req.optJSONArray("messages") == null ? new JSONArray() : req.optJSONArray("messages")));
-            for (String k : new String[]{"system", "temperature", "stop_sequences"}) {
+            payload.put("messages", ensureEndsWithUser(repairToolPairs(req.optJSONArray("messages") == null ? new JSONArray() : req.optJSONArray("messages"))));
+            for (String k : new String[]{"system", "stop_sequences"}) {
                 if (req.has(k) && !req.isNull(k)) payload.put(k, req.opt(k));
+            }
+            if (req.has("temperature") && !req.isNull("temperature")) {
+                double t = req.optDouble("temperature", Double.NaN);
+                if (!Double.isNaN(t)) payload.put("temperature", clampTemperature(t));
             }
             Object antTc = req.has("tool_choice") && !req.isNull("tool_choice") ? req.opt("tool_choice") : null;
             JSONArray antTools = isToolChoiceNone(antTc) ? null : sanitizeTools(req.optJSONArray("tools"));
@@ -800,6 +807,28 @@ public final class Gateway {
             out.put(msg);
         }
         return out;
+    }
+
+    /** 上游 claude-opus-4-6 等不支持 assistant 预填充：消息必须以 user 结尾。 */
+    private static JSONArray ensureEndsWithUser(JSONArray messages) {
+        if (messages == null || messages.length() == 0) return messages;
+        JSONObject last = messages.optJSONObject(messages.length() - 1);
+        if (last != null && "assistant".equals(last.optString("role", ""))) {
+            try {
+                JSONObject u = new JSONObject();
+                u.put("role", "user");
+                u.put("content", "继续");
+                messages.put(u);
+            } catch (Exception ignored) {}
+        }
+        return messages;
+    }
+
+    /** Anthropic/Vertex 温度范围 0..1（OpenAI 0..2），超出会被上游 400。 */
+    private static double clampTemperature(double t) {
+        if (t < 0) return 0;
+        if (t > 1) return 1;
+        return t;
     }
 
     private static JSONArray openaiToolsToAnthropic(JSONArray tools) {

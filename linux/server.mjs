@@ -632,6 +632,22 @@ function openaiToolsToAnthropic(tools) {
   })).filter(t => t.name);
 }
 
+/** 上游 claude-opus-4-6 等不支持 assistant 预填充：消息必须以 user 结尾。 */
+function ensureEndsWithUser(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return messages;
+  const last = messages[messages.length - 1];
+  if (last && last.role === "assistant") {
+    return [...messages, { role: "user", content: "继续" }];
+  }
+  return messages;
+}
+
+/** Anthropic/Vertex 的温度范围是 0..1（OpenAI 允许 0..2），超了就会被上游 400。 */
+function clampTemperature(t) {
+  if (typeof t !== "number" || !Number.isFinite(t)) return undefined;
+  return Math.max(0, Math.min(1, t));
+}
+
 function normalizeModel(model) {
   let m = String(model || "claude-opus-5-5").trim();
   if (m.startsWith("dia/")) m = m.slice(4);
@@ -911,11 +927,11 @@ const server = http.createServer(async (req, res) => {
       const { system, messages } = openaiToAnthropic(body.messages || []);
       const st = sanitizeTools(openaiToolsToAnthropic(body.tools), body.tool_choice);
       const acc = pickAccount();
-      const payload = defaultPayload(model, repairToolPairs(messages), {
+      const payload = defaultPayload(model, ensureEndsWithUser(repairToolPairs(messages)), {
         system,
         tools: st.tools,
         tool_choice: st.tool_choice,
-        temperature: body.temperature,
+        temperature: clampTemperature(body.temperature),
         max_tokens: body.max_tokens,
         stop_sequences: body.stop,
       }, acc);
@@ -967,11 +983,11 @@ const server = http.createServer(async (req, res) => {
       const payload = {
         model, max_tokens: Number(body.max_tokens) > 0 ? Number(body.max_tokens) : 32000,
         stream: true,
-        messages: repairToolPairs(body.messages || []),
+        messages: ensureEndsWithUser(repairToolPairs(body.messages || [])),
         system: body.system,
         tools: st2.tools,
         tool_choice: st2.tool_choice,
-        temperature: body.temperature,
+        temperature: clampTemperature(body.temperature),
         stop_sequences: body.stop_sequences,
         thinking: body.thinking || { type: "adaptive", display: "summarized" },
         output_config: body.output_config || { effort: "medium" },
