@@ -15,10 +15,10 @@
 | `dia HTTP 470` / `dia HTTP 429` + `suspicious_activity` + `request blocked by counterabuse` | 对话或 refreshToken | Dia 上游反滥用风控（不是限流配额、不是程序 bug）：短时间请求太密、长对话刷太多、出口 IP/节点被标、传输层被判定非官方客户端 | **停 10 分钟~1 小时别重试**（越试静默越久）；换节点/换账号；暂停该渠道；客户端降频 |
 | `sso_state_expired`（`SSO sign-in session has expired`） | 登录 `initialAuth` | SSO 登录会话约 15 分钟过期：拿链接后隔太久才粘回调地址 | 重新点「生成登录链接 / 添加账号」，浏览器登录后几分钟内赶紧粘贴回调地址完成登录（v1.8 起有中文提示） |
 | `SocketTimeoutException: Read timed out` / `502` + `Read timed out` | Android 错误日志 / 客户端 | 长思考模型（opus）响应超过旧版 120 秒读超时 | **升级到 v1.8+**（超时改 600 秒）；或调小 `max_tokens`、换 `claude-haiku-5-5` 等快模型 |
-| `SSLException: Read error ... Software caused connection abort` / `SocketException: Software caused connection abort` | Android 错误日志 / 客户端 | 客户端侧连接被掐：VPN/代理断线或切节点、锁屏/切后台被系统冻结、网络波动 | 检查网络/VPN/Tailscale 稳定性；App 关电池优化、保持前台；重试；小请求先测通路 |
+| `SSLException: Read error ... Software caused connection abort` / `SocketException: Software caused connection abort` | Android 错误日志 / 客户端 | 客户端侧连接被掐：VPN/代理断线或切节点、锁屏/切后台被系统冻结、网络波动 | 检查网络/VPN/代理稳定性；App 关电池优化、保持前台；重试；小请求先测通路 |
 | `SSLCertVerificationException` / `PKIX` / 证书错误 | Android | 代理中间人证书（开了 HTTPS 抓包/自签代理）或系统时间不对 | 关掉代理软件的 HTTPS 解密/换正常节点；校对手机时间 |
 | `hostname can't be null`（获取登录链接失败） | Android 设置里代理填错 | 上游代理只填了端口（如 `7890`） | **升级 v1.6+**（自动补成 `http://127.0.0.1:7890`）；或填完整 `http://主机:端口`（如 `http://127.0.0.1:7890`） |
-| `proxy CONNECT failed` / 连接超时（代理地址） | Android / Linux | 代理地址不通：代理没开、端口写错、手机没连上代理所在网络（如 Tailscale） | 确认代理程序在监听、设备和代理网络互通；Linux 部署可把 `DIA_PROXY` 留空直连或填一个能访问 Dia 域名的 HTTP 代理 |
+| `proxy CONNECT failed` / 连接超时（代理地址） | Android / Linux | 代理地址不通：代理没开、端口写错、设备没连上代理所在网络（如虚拟局域网） | 确认代理程序在监听、设备和代理所在网络互通；Linux 部署可把 `DIA_PROXY` 留空直连或填一个能访问 Dia 域名的 HTTP 代理 |
 | `400 The plain HTTP request was sent to HTTPS port` / 403 `Non-compliance ICP Filing` | 浏览器打开管理页 | 地址栏用了 `http://`，管理页是 HTTPS 端口 | 改成 `https://<域名>:19198/admin`（注意 s） |
 | `Attention Required! | Cloudflare` 403 | 浏览器/接口 | 出口 IP 被 Cloudflare 拦（地区或节点） | 换出口节点（新加坡/台湾家宽可通），curl 测试要带浏览器 UA |
 | `initialAuth HTTP 470: suspicious_activity` | 登录页 | 登录那一步被反滥用拦（出口/地区与浏览器不一致、短时多次尝试） | 等 1 小时再试、别连点；浏览器和服务器尽量同地区出口；确认账号正常 |
