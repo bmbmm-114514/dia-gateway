@@ -8,8 +8,8 @@ public final class Gateway {
     public static let defaultPort = 18902
     public static let defaultProxy = ""
 
-    private let client: DiaClient
-    private let store: Store
+    let client: DiaClient
+    let store: Store
     public let port: Int
     private let apiKey: String
     private var group: MultiThreadedEventLoopGroup?
