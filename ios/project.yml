@@ -56,6 +56,8 @@ targets:
         product: NIOHTTP1
       - package: swift-nio
         product: NIOPosix
+      - package: swift-nio
+        product: NIOFoundationCompat
       - package: swift-nio-ssl
         product: NIOSSL
     sources:

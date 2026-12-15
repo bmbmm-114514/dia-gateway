@@ -3,6 +3,7 @@ import NIOCore
 import NIOPosix
 import NIOSSL
 import NIOHTTP1
+import NIOFoundationCompat
 
 /// 手写 HTTP/1.1 over TLS 的极简客户端（经 HTTP CONNECT 代理或直连）。
 /// 不走 URLSession：与安卓版经验一致，手写请求字节最稳（系统 HTTP 栈经代理可能被 Cloudflare 403/470）。
@@ -94,8 +95,7 @@ public enum RawHttp {
         for (k, v) in headers where k.lowercased() != "host" { hh.add(name: k, value: v) }
         if let b = body, hh["content-length"] == nil { hh.add(name: "Content-Length", value: String(b.count)) }
         if hh["Connection"] == nil { hh.add(name: "Connection", value: "close") }
-        var head = HTTPRequestHead(version: .http1_1, method: HTTPMethod(rawValue: method), uri: path)
-        head.headers = hh
+        let head = HTTPRequestHead(version: .http1_1, method: HTTPMethod(rawValue: method), uri: path, headers: hh)
 
         channel.write(HTTPClientRequestPart.head(head), promise: nil)
         if let b = body {
@@ -111,7 +111,7 @@ public enum RawHttp {
 }
 
 /// CONNECT 握手：发 CONNECT，读到 "HTTP/1.x 200" 后移除自身，后续字节交给 TLS 层。
-private final class ProxyConnectHandler: ChannelInboundHandler, @unchecked Sendable {
+private final class ProxyConnectHandler: ChannelInboundHandler, RemovableChannelHandler, @unchecked Sendable {
     typealias InboundIn = ByteBuffer
     typealias InboundOut = ByteBuffer
     let targetHost: String
@@ -150,9 +150,14 @@ private final class ProxyConnectHandler: ChannelInboundHandler, @unchecked Senda
         // CONNECT 成功：先移除自己，再挂 TLS + HTTP，最后把多读到的字节喂给 TLS
         let loop = context.eventLoop
         let restData = rest
-        loop.makeCompletedFuture {
-            try NIOSSLClientHandler(context: self.tlsContext, serverHostname: self.targetHost)
-        }.flatMap { ssl -> EventLoopFuture<Void> in
+        let sslFuture: EventLoopFuture<NIOSSLClientHandler>
+        do {
+            let ssl = try NIOSSLClientHandler(context: self.tlsContext, serverHostname: self.targetHost)
+            sslFuture = loop.makeSucceededFuture(ssl)
+        } catch {
+            sslFuture = loop.makeFailedFuture(error)
+        }
+        sslFuture.flatMap { ssl -> EventLoopFuture<Void> in
             context.pipeline.removeHandler(self).flatMap { context.pipeline.addHandler(ssl) }
         }.flatMap {
             context.pipeline.addHTTPClientHandlers()

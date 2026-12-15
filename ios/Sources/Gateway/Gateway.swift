@@ -2,6 +2,7 @@ import Foundation
 import NIOCore
 import NIOPosix
 import NIOHTTP1
+import NIOFoundationCompat
 
 /// 本地 OpenAI / Anthropic 兼容网关（127.0.0.1:18902 默认），SwiftNIO 实现。
 public final class Gateway {
