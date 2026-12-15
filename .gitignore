@@ -1,0 +1,22 @@
+# 依赖/构建
+node_modules/
+build/
+.gradle/
+*.apk
+*.aab
+*.ap_
+*.dex
+local.properties
+
+# 密钥与本地数据
+*.keystore
+*.jks
+*.p12
+.env
+data/
+state.json
+accounts.json
+*.log
+.idea/
+*.iml
+.DS_Store

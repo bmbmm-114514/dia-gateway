@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dia 网关</string>
+    <string name="app_subtitle">本地 OpenAI / Anthropic 兼容网关</string>
+
+    <!-- 网关状态卡片 -->
+    <string name="card_gateway_title">网关服务</string>
+    <string name="status_running">运行中</string>
+    <string name="status_stopped">已停止</string>
+    <string name="status_error">启动失败</string>
+    <string name="label_endpoint">本机 Base URL</string>
+    <string name="action_copy">复制</string>
+    <string name="action_start_gateway">启动网关</string>
+    <string name="action_stop_gateway">停止网关</string>
+    <string name="action_restart_gateway">重启</string>
+
+    <!-- 账号卡片 -->
+    <string name="card_accounts_title">Dia 账号</string>
+    <string name="accounts_empty">暂无账号，请点击「添加账号」通过 Atlassian SSO 登录 Dia</string>
+    <string name="action_add_account">添加账号</string>
+    <string name="action_refresh_token">刷新当前 Token</string>
+    <string name="action_set_current">设为当前</string>
+    <string name="action_is_current">当前账号</string>
+    <string name="action_delete">删除</string>
+    <string name="tag_current">当前</string>
+
+    <!-- 额度卡片 -->
+    <string name="card_usage_title">试用额度</string>
+    <string name="action_refresh_usage">刷新额度</string>
+    <string name="usage_no_account">请先添加 Dia 账号后再查看额度</string>
+    <string name="usage_not_loaded">点击右上角「刷新额度」查询当前账号用量</string>
+    <string name="usage_loading">正在向 Dia 查询额度…</string>
+    <string name="label_period_end">下次重置时间</string>
+    <string name="label_overall_end">试用总到期</string>
+
+    <!-- 使用说明卡片 -->
+    <string name="card_guide_title">使用说明</string>
+    <string name="label_api_key">本地 API Key</string>
+    <string name="api_key_not_set">未设置（不校验）</string>
+    <string name="label_models">可用模型（点击标签一键复制）</string>
+    <string name="guide_how_to_use">接入方法：\n1. OpenAI 兼容客户端：Base URL 填上方 /v1 地址\n2. Anthropic 兼容客户端（如 Claude Code）：Base URL 填不带 /v1 的根地址\n3. API Key：未设置时任意填非空字符（如 dia），已设置则填对应密钥\n4. 模型：选择或手动填入 claude-opus-5-5 等模型 ID</string>
+
+    <!-- 设置卡片 -->
+    <string name="card_settings_title">网关设置</string>
+    <string name="action_edit_settings">修改设置</string>
+    <string name="label_proxy">上游代理</string>
+    <string name="label_port">本地端口</string>
+    <string name="proxy_direct">直连（不使用代理）</string>
+    <string name="settings_restart_hint">配置已更改，需重启网关后生效</string>
+
+    <!-- 日志卡片 -->
+    <string name="card_logs_title">运行日志</string>
+    <string name="card_logs_subtitle">最近 300 行 · 自动刷新</string>
+    <string name="action_clear_logs">清空</string>
+    <string name="logs_empty">暂无日志输出</string>
+</resources>

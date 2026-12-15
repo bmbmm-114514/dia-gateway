@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dia Proxy · 账号管理</title>
+<style>
+:root{--bg:#0e1116;--card:#161b22;--line:#262d38;--fg:#e6edf3;--dim:#8b949e;--acc:#4493f8;--ok:#3fb950;--bad:#f85149;--warn:#d29922}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg)}
+.wrap{max-width:900px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--dim);font-size:13px;margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+.card h2{font-size:15px;margin:0 0 12px;color:var(--acc);font-weight:600;letter-spacing:.3px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+input[type=text],input[type=email],textarea{width:100%;background:#0d1117;border:1px solid var(--line);border-radius:8px;color:var(--fg);padding:9px 11px;font:13px/1.5 ui-monospace,monospace;outline:none}
+input:focus,textarea:focus{border-color:var(--acc)}
+textarea{min-height:90px;resize:vertical}
+button{background:var(--acc);border:0;color:#fff;border-radius:8px;padding:8px 16px;font-size:14px;cursor:pointer}
+button.ghost{background:#21262d;border:1px solid var(--line);color:var(--fg)}
+button.danger{background:#3a1d1d;border:1px solid #5a2a2a;color:#ff9b9b}
+button:disabled{opacity:.45;cursor:default}
+.muted{color:var(--dim);font-size:12px}
+.acct{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin-bottom:8px;background:#0d1117}
+.acct.cur{border-color:var(--acc)}
+.acct .em{font-weight:600}
+.acct .meta{color:var(--dim);font-size:12px;font-family:ui-monospace,monospace;word-break:break-all}
+.tag{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11px;margin-left:6px;vertical-align:2px}
+.tag.ok{background:#12361f;color:var(--ok)}
+.tag.bad{background:#3a1d1d;color:var(--bad)}
+pre.out{background:#0d1117;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;margin:10px 0 0;max-height:260px;overflow:auto}
+.step{display:none}
+.step.on{display:block}
+a{color:var(--acc)}
+.hint{font-size:12px;color:var(--dim);margin-top:8px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #333;border-top-color:var(--acc);border-radius:50%;animation:sp .8s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+label.lb{font-size:13px;color:var(--dim);display:block;margin:10px 0 5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Dia Proxy</h1>
+  <p class="sub">OpenAI 兼容：<code id="baseurl"></code></p>
+
+  <div class="card">
+    <h2>账号列表</h2>
+    <div id="accounts"><div class="muted">加载中…</div></div>
+    <div class="row" style="margin-top:12px">
+      <button class="ghost" onclick="refreshCurrent()">刷新当前账号 token</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>导入账号 · 方式一：Atlassian 邮箱登录</h2>
+    <div class="step on" id="st1">
+      <label class="lb">Dia 账号邮箱</label>
+      <input type="email" id="loginEmail" placeholder="you@example.com">
+      <div class="row" style="margin-top:10px">
+        <button onclick="loginBegin()">1. 生成登录链接</button>
+      </div>
+      <div id="openRow" style="display:none;margin-top:10px">
+        <a id="openLink" href="#" target="_blank" rel="noopener noreferrer"
+           style="display:inline-block;background:var(--acc);color:#fff;text-decoration:none;border-radius:8px;padding:8px 16px">点这里打开 Atlassian 登录页 ↗</a>
+      </div>
+    </div>
+    <div class="step" id="st2">
+      <label class="lb">在浏览器里登录后，把地址栏里的完整回调地址粘贴到这里（形如 auth.diabrowser.com/sso?state=…&amp;code=…）</label>
+      <textarea id="callbackUrl" placeholder="https://auth.diabrowser.com/sso?state=...&code=..."></textarea>
+      <div class="row" style="margin-top:10px">
+        <button onclick="loginComplete()">2. 完成登录</button>
+        <button class="ghost" onclick="resetLogin()">重来</button>
+      </div>
+    </div>
+    <pre class="out" id="loginOut" style="display:none"></pre>
+  </div>
+
+  <div class="card">
+    <h2>导入账号 · 方式二：粘贴账号 JSON</h2>
+    <textarea id="stateJson" placeholder='{"uuid":"...","sk_hex":"...","pk_hex":"...","token":"...","refreshToken":"..."}  或 {"refreshToken":"...","uuid":"...","sk_hex":"...","pk_hex":"..."}'></textarea>
+    <div class="row" style="margin-top:10px">
+      <button onclick="importJson()">导入这个账号</button>
+      <button class="ghost" onclick="document.getElementById('stateFile').click()">从文件导入</button>
+      <input type="file" id="stateFile" accept=".json" hidden onchange="importFile(this)">
+    </div>
+    <pre class="out" id="importOut" style="display:none"></pre>
+  </div>
+
+  <div class="card">
+    <h2>测试对话</h2>
+    <input type="text" id="testMsg" placeholder="说句话测试一下，比如：你好">
+    <div class="row" style="margin-top:10px">
+      <button onclick="runTest()">发送</button>
+    </div>
+    <pre class="out" id="testOut" style="display:none"></pre>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+$("baseurl").textContent = location.origin + "/v1";
+
+async function api(path, body){
+  const r = await fetch(path, {method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body||{})});
+  return r.json();
+}
+function show(id, text){ const e=$(id); e.style.display="block"; e.textContent=text; }
+
+async function loadStatus(){
+  const r = await fetch("/admin/api/status");
+  const j = await r.json();
+  const box = $("accounts");
+  if (!j.accounts || !j.accounts.length){ box.innerHTML = '<div class="muted">还没有账号</div>'; return; }
+  box.innerHTML = j.accounts.map((a,i)=>`
+    <div class="acct ${a.current?'cur':''}">
+      <div>
+        <div class="em">${a.email||"(未知邮箱)"} ${a.current?'<span class="tag ok">当前</span>':''} ${a.expired?'<span class="tag bad">token 过期</span>':''}</div>
+        <div class="meta">uuid ${a.uuid||"-"} · 到期 ${a.expLeft!==null?Math.max(0,Math.floor(a.expLeft/60))+" 分钟":"?"} · ${a.hasRefresh?"有 refreshToken":"无 refreshToken"}</div>
+      </div>
+      <div class="row">
+        ${a.current?'':`<button class="ghost" onclick="selectAcct(${i})">设为当前</button>`}
+        <button class="danger" onclick="delAcct(${i})">删除</button>
+      </div>
+    </div>`).join("");
+}
+
+async function selectAcct(i){ await api("/admin/api/select",{index:i}); loadStatus(); }
+async function delAcct(i){ if(!confirm("确定删除这个账号？"))return; await api("/admin/api/delete",{index:i}); loadStatus(); }
+async function refreshCurrent(){
+  const j=await api("/admin/api/refresh");
+  alert(j.ok?"刷新成功":"刷新失败："+(j.error||""));
+  loadStatus();
+}
+
+let loginState = null;
+async function loginBegin(){
+  const email = $("loginEmail").value.trim();
+  if(!email){ alert("先填邮箱"); return; }
+  show("loginOut","生成登录链接中…");
+  const j = await api("/admin/api/login/begin",{email});
+  if(!j.ok){ show("loginOut","失败："+(j.error||JSON.stringify(j))); return; }
+  loginState = j.state;
+  $("st1").classList.remove("on"); $("st2").classList.add("on");
+  show("loginOut","① 点击上面的蓝色链接（或新窗口打开的页面），用这个邮箱登录 Atlassian：\n"+j.redirectUrl+"\n\n② 登录后浏览器地址栏会停在 auth.diabrowser.com/sso?state=…&code=…（页面可能是空白，正常）\n③ 复制整条地址，粘贴到上面的框里，点「完成登录」。");
+  const link = $("openLink");
+  link.href = j.redirectUrl;
+  $("openRow").style.display = "block";
+}
+function resetLogin(){
+  loginState=null;
+  $("st2").classList.remove("on"); $("st1").classList.add("on");
+  $("loginOut").style.display="none";
+}
+async function loginComplete(){
+  const raw = $("callbackUrl").value.trim();
+  if(!raw){ alert("粘贴回调地址"); return; }
+  show("loginOut","完成登录中…");
+  const j = await api("/admin/api/login/complete",{email:$("loginEmail").value.trim(), state:loginState||"", callback:raw});
+  if(j.ok){ show("loginOut","登录成功，账号已添加并设为当前："+(j.email||"")); $("st2").classList.remove("on"); $("st1").classList.add("on"); $("callbackUrl").value=""; loadStatus(); }
+  else show("loginOut","失败："+(j.error||JSON.stringify(j)));
+}
+
+async function importJson(){
+  const t = $("stateJson").value.trim();
+  if(!t){ alert("先粘贴 JSON"); return; }
+  show("importOut","导入中…");
+  let obj; try{ obj = JSON.parse(t); }catch(e){ show("importOut","不是合法 JSON："+e.message); return; }
+  const j = await api("/admin/api/import", obj);
+  show("importOut", j.ok ? ("导入成功："+(j.email||j.uuid||"")) : ("失败："+(j.error||JSON.stringify(j))));
+  if(j.ok) loadStatus();
+}
+async function importFile(inp){
+  const f = inp.files[0]; if(!f) return;
+  const t = await f.text();
+  $("stateJson").value = t;
+  importJson();
+}
+
+async function runTest(){
+  const msg = $("testMsg").value.trim() || "你好";
+  show("testOut","发送中…");
+  try{
+    const r = await fetch("/v1/chat/completions", {method:"POST", headers:{"content-type":"application/json"},
+      body: JSON.stringify({model:"claude-opus-5-5", messages:[{role:"user", content:msg}], max_tokens:100})});
+    const j = await r.json();
+    const c = j.choices?.[0]?.message?.content;
+    show("testOut", c ? ("✅ " + c) : JSON.stringify(j));
+  }catch(e){ show("testOut","失败："+e.message); }
+}
+
+loadStatus();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+services:
+  dia-proxy:
+    build: .
+    image: dia-proxy:local
+    container_name: dia-proxy
+    restart: unless-stopped
+    ports:
+      - "${DIA_BIND_IP:-127.0.0.1}:${PORT:-19198}:${PORT:-19198}"
+    volumes:
+      - ./data:/data
+    environment:
+      PORT: "${PORT:-19198}"
+      DIA_PROXY: "${DIA_PROXY:-}"
+      DIA_STATE: /data/state.json
+      DIA_ACCOUNTS: /data/accounts.json
+      DIA_ADMIN_USER: "${DIA_ADMIN_USER:-admin}"
+      DIA_ADMIN_PASS: "${DIA_ADMIN_PASS:-}"
+      DIA_API_KEY: "${DIA_API_KEY:-}"
+      DIA_ADMIN_HTML: /app/admin.html
+    # 若代理在宿主机上运行，可用下面这行把宿主机加入容器网络（Linux 有效）
+    # extra_hosts: ["host.docker.internal:host-gateway"]

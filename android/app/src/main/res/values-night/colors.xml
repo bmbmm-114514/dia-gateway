@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 语义化界面色（深色模式） -->
+    <color name="dia_bg">#111416</color>
+    <color name="dia_card_bg">#1B1F23</color>
+    <color name="dia_card_stroke">#2D333A</color>
+    <color name="dia_subtle_bg">#242930</color>
+    <color name="dia_divider">#2A3036</color>
+
+    <!-- 网关状态：运行中 -->
+    <color name="dia_running_card_bg">#132719</color>
+    <color name="dia_running_card_stroke">#285734</color>
+    <color name="dia_running_badge_bg">#1D4227</color>
+    <color name="dia_running_fg">#7ED47F</color>
+
+    <!-- 网关状态：已停止 -->
+    <color name="dia_stopped_card_bg">#1B1F23</color>
+    <color name="dia_stopped_card_stroke">#2D333A</color>
+    <color name="dia_stopped_badge_bg">#292F36</color>
+    <color name="dia_stopped_fg">#B9C8DA</color>
+
+    <!-- 网关状态：异常/错误 -->
+    <color name="dia_error_card_bg">#2A1618</color>
+    <color name="dia_error_card_stroke">#5C282B</color>
+    <color name="dia_error_badge_bg">#471F22</color>
+    <color name="dia_error_fg">#FFB4AB</color>
+
+    <!-- 启动/停止按钮配色 -->
+    <color name="dia_start_btn_bg">#96CCFF</color>
+    <color name="dia_start_btn_fg">#003354</color>
+    <color name="dia_stop_btn_bg">#491E21</color>
+    <color name="dia_stop_btn_fg">#FFB4AB</color>
+
+    <!-- 日志区 -->
+    <color name="dia_log_bg">#0D1013</color>
+    <color name="dia_log_stroke">#252B32</color>
+    <color name="dia_log_fg">#D7E0EA</color>
+
+    <!-- 标签与提示补充语义色 -->
+    <color name="dia_accent_badge_bg">#00385C</color>
+    <color name="dia_accent_fg">#A6D4FF</color>
+    <color name="dia_warning_badge_bg">#3B2A0E</color>
+    <color name="dia_warning_fg">#FCD34D</color>
+</resources>

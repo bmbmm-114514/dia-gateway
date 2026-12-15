@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 基础 Material 3 调色板 -->
+    <color name="md_primary">#00639B</color>
+    <color name="md_on_primary">#FFFFFF</color>
+    <color name="md_primary_container">#CDE5FF</color>
+    <color name="md_on_primary_container">#001D32</color>
+    <color name="md_secondary">#51606F</color>
+    <color name="md_surface">#FCFCFF</color>
+    <color name="md_on_surface">#1A1C1E</color>
+    <color name="md_surface_variant">#DEE3EB</color>
+    <color name="md_on_surface_variant">#42474E</color>
+    <color name="md_outline">#72777F</color>
+    <color name="md_error">#BA1A1A</color>
+    <color name="md_success">#2E7D32</color>
+
+    <color name="md_primary_dark">#96CCFF</color>
+    <color name="md_on_primary_dark">#003354</color>
+    <color name="md_primary_container_dark">#004A77</color>
+    <color name="md_on_primary_container_dark">#CDE5FF</color>
+    <color name="md_secondary_dark">#B9C8DA</color>
+    <color name="md_surface_dark">#111416</color>
+    <color name="md_surface_container_dark">#1D2023</color>
+    <color name="md_on_surface_dark">#E2E2E6</color>
+    <color name="md_surface_variant_dark">#42474E</color>
+    <color name="md_on_surface_variant_dark">#C2C7CF</color>
+    <color name="md_outline_dark">#8C9199</color>
+    <color name="md_error_dark">#FFB4AB</color>
+    <color name="md_success_dark">#7ED47F</color>
+
+    <!-- 语义化界面色（浅色模式） -->
+    <color name="dia_bg">#F5F7FB</color>
+    <color name="dia_card_bg">#FFFFFF</color>
+    <color name="dia_card_stroke">#DFE4EC</color>
+    <color name="dia_subtle_bg">#EEF3F9</color>
+    <color name="dia_divider">#E4E8F0</color>
+
+    <!-- 网关状态：运行中 -->
+    <color name="dia_running_card_bg">#EDF8F0</color>
+    <color name="dia_running_card_stroke">#AEDBB8</color>
+    <color name="dia_running_badge_bg">#D2EED9</color>
+    <color name="dia_running_fg">#1E6E2F</color>
+
+    <!-- 网关状态：已停止 -->
+    <color name="dia_stopped_card_bg">#FFFFFF</color>
+    <color name="dia_stopped_card_stroke">#DFE4EC</color>
+    <color name="dia_stopped_badge_bg">#E9EEF5</color>
+    <color name="dia_stopped_fg">#495867</color>
+
+    <!-- 网关状态：异常/错误 -->
+    <color name="dia_error_card_bg">#FDF0EF</color>
+    <color name="dia_error_card_stroke">#F3B9B5</color>
+    <color name="dia_error_badge_bg">#FADAD7</color>
+    <color name="dia_error_fg">#B3261E</color>
+
+    <!-- 启动/停止按钮配色 -->
+    <color name="dia_start_btn_bg">#00639B</color>
+    <color name="dia_start_btn_fg">#FFFFFF</color>
+    <color name="dia_stop_btn_bg">#FCE8E6</color>
+    <color name="dia_stop_btn_fg">#B3261E</color>
+
+    <!-- 日志区 -->
+    <color name="dia_log_bg">#F0F4F9</color>
+    <color name="dia_log_stroke">#D8E0EB</color>
+    <color name="dia_log_fg">#1E252D</color>
+
+    <!-- 标签与提示补充语义色 -->
+    <color name="dia_accent_badge_bg">#D8E9FF</color>
+    <color name="dia_accent_fg">#004A77</color>
+    <color name="dia_warning_badge_bg">#FEF3C7</color>
+    <color name="dia_warning_fg">#92400E</color>
+</resources>
