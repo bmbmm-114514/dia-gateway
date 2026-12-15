@@ -17,18 +17,18 @@
 | `SocketTimeoutException: Read timed out` / `502` + `Read timed out` | Android 错误日志 / 客户端 | 长思考模型（opus）响应超过旧版 120 秒读超时 | **升级到 v1.8+**（超时改 600 秒）；或调小 `max_tokens`、换 `claude-haiku-5-5` 等快模型 |
 | `SSLException: Read error ... Software caused connection abort` / `SocketException: Software caused connection abort` | Android 错误日志 / 客户端 | 客户端侧连接被掐：VPN/代理断线或切节点、锁屏/切后台被系统冻结、网络波动 | 检查网络/VPN/Tailscale 稳定性；App 关电池优化、保持前台；重试；小请求先测通路 |
 | `SSLCertVerificationException` / `PKIX` / 证书错误 | Android | 代理中间人证书（开了 HTTPS 抓包/自签代理）或系统时间不对 | 关掉代理软件的 HTTPS 解密/换正常节点；校对手机时间 |
-| `hostname can't be null`（获取登录链接失败） | Android 设置里代理填错 | 上游代理只填了端口（如 `7890`） | **升级 v1.6+**（自动补成 `http://127.0.0.1:7890`）；或填完整 `http://主机:端口`（如 `http://100.64.0.2:17890`） |
-| `proxy CONNECT failed` / 连接超时 `100.64.0.2:17890` | Android / Linux | 代理地址不通：没连 Tailscale、mihomo 没开、端口写错 | 确认手机连着 Tailscale、OECT 的 17890 在监听；Linux 部署可把 `DIA_PROXY` 留空直连或填可用代理 |
+| `hostname can't be null`（获取登录链接失败） | Android 设置里代理填错 | 上游代理只填了端口（如 `7890`） | **升级 v1.6+**（自动补成 `http://127.0.0.1:7890`）；或填完整 `http://主机:端口`（如 `http://127.0.0.1:7890`） |
+| `proxy CONNECT failed` / 连接超时（代理地址） | Android / Linux | 代理地址不通：代理没开、端口写错、手机没连上代理所在网络（如 Tailscale） | 确认代理程序在监听、设备和代理网络互通；Linux 部署可把 `DIA_PROXY` 留空直连或填一个能访问 Dia 域名的 HTTP 代理 |
 | `400 The plain HTTP request was sent to HTTPS port` / 403 `Non-compliance ICP Filing` | 浏览器打开管理页 | 地址栏用了 `http://`，管理页是 HTTPS 端口 | 改成 `https://<域名>:19198/admin`（注意 s） |
 | `Attention Required! | Cloudflare` 403 | 浏览器/接口 | 出口 IP 被 Cloudflare 拦（地区或节点） | 换出口节点（新加坡/台湾家宽可通），curl 测试要带浏览器 UA |
-| `Invalid token`（New API） | New API 调用 | 使用的 New API token 已删除/禁用，不是渠道问题 | 换有效 token 或去 New API 重新生成 |
-| `Model xxx is not configured for any group` | New API | 模型名不对：要用带 `dia-` 前缀的名字（`dia-claude-opus-5-5` 等）/分组不对 | 用 `dia-claude-opus-5-5` 等 7 个模型名，确认 token 所在分组有 `default` / `tavern` / `claude` |
 | `initialAuth HTTP 470: suspicious_activity` | 登录页 | 登录那一步被反滥用拦（出口/地区与浏览器不一致、短时多次尝试） | 等 1 小时再试、别连点；浏览器和服务器尽量同地区出口；确认账号正常 |
 | `SSLError / Connection reset` / 上游 `502 upstream_error` | 任意 | dia-proxy 把上游一切失败统一包成 502（如 470/429/超时），看 `message` 里的原文 | 按 `message` 里真实错误码对照本表 |
 
 ## 升级到最新版（回复用）
 
 > 请更新到 **最新版**：GitHub Releases 下载 `dia-gateway-vX.Y.apk`（安卓）或 `dia-gateway-linux-vX.Y.tar.gz`（Linux，解压后 `cd linux && bash deploy.sh`，或 `git pull` 后 `docker compose build --no-cache && docker compose up -d`）。旧版（≤v1.7）有超时 120 秒、工具白名单、错误体解密、代理格式等已知问题。
+
+> 如果你是把 dia-proxy / 安卓网关接到自己的 API 中转（New API 等）上，报错里的 `Model xxx is not configured for any group`、`Invalid token` 之类属于中转平台自身的配置问题，请查中转平台；本仓库的 FAQ 只管 dia-proxy / App 本身。
 
 ## 几个概念别混
 
