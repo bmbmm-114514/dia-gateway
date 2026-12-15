@@ -136,7 +136,8 @@ async function httpCall(host, method, path, headers, body) {
 }
 
 function readResp(r) {
-  return readBodyAll(r.body, 120000);
+  // 长思考模型（opus）一次响应可能要好几分钟，读超时给足 10 分钟
+  return readBodyAll(r.body, 600000);
 }
 
 // cookie jar: per-host __cf_bm
@@ -764,7 +765,12 @@ async function adminCompleteLogin(email, state, callback) {
   acc.deviceSignature = blob;
   const body = { code: cb.code, state: cb.state, email: email2, deviceId: uuid, deviceSignature: blob };
   const r = await accountClientPost("account.diabrowser.engineering", "/signin/initialAuth?embed_flow=true", body, "", acc);
-  if (r.status !== 200) throw new Error(`initialAuth HTTP ${r.status}: ${r.text.slice(0,200)}`);
+  if (r.status !== 200) {
+    if (r.text.includes("sso_state_expired")) {
+      throw new Error("SSO 登录已过期（约 15 分钟有效）：请重新点「1. 生成登录链接」，完成 Atlassian 登录后尽快粘贴回调地址点「2. 完成登录」");
+    }
+    throw new Error(`initialAuth HTTP ${r.status}: ${r.text.slice(0,200)}`);
+  }
   const j = JSON.parse(r.text);
   const res = j.result || j;
   if (!res.token) throw new Error("没有拿到 token: " + r.text.slice(0,200));

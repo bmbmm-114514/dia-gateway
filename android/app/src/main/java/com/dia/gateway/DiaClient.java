@@ -46,7 +46,8 @@ public final class DiaClient {
     };
     public static final int[] MODEL_OUTPUT = {32000, 32000, 32000, 32000, 16384, 16384, 8192};
 
-    private static final int TIMEOUT = 120000;
+    // 长思考模型（opus）一次响应可能要好几分钟，读超时给足 10 分钟
+    private static final int TIMEOUT = 600000;
 
     public static final class DiaException extends Exception {
         public final int status;
@@ -469,7 +470,13 @@ public final class DiaClient {
         body.put("deviceId", dev.uuid);
         body.put("deviceSignature", blob);
         RawHttp.Response r = accountCall("POST", "/signin/initialAuth?embed_flow=true", null, dev, body);
-        if (r.status != 200) throw new DiaException("initialAuth HTTP " + r.status + ": " + trim(r.text(), 200), r.status);
+        if (r.status != 200) {
+            String bodyText = trim(r.text(), 300);
+            if (bodyText.contains("sso_state_expired")) {
+                throw new DiaException("SSO 登录已过期（约 15 分钟有效）：请重新点「添加账号」获取新的登录链接，完成 Atlassian 登录后尽快粘贴回调地址", r.status);
+            }
+            throw new DiaException("initialAuth HTTP " + r.status + ": " + bodyText, r.status);
+        }
         JSONObject j = new JSONObject(r.text());
         JSONObject res = j.optJSONObject("result") != null ? j.getJSONObject("result") : j;
         String tok = res.optString("token", "");
