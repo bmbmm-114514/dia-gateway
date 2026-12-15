@@ -48,7 +48,7 @@ public final class Gateway {
     public func stop() {
         try? serverChannel?.close().wait()
         serverChannel = nil
-        try? group?.shutdownGracefully()
+        try? group?.syncShutdownGracefully()
         group = nil
     }
 
@@ -102,7 +102,10 @@ private final class GatewayHandler: ChannelInboundHandler, @unchecked Sendable {
             if let d = b.readData(length: b.readableBytes) { bodyBuf?.writeBytes(d) }
         case .end:
             guard let head = pendingHead, let gw = gateway else { return }
-            let bodyData = bodyBuf.flatMap { $0.readData(length: $0.readableBytes) } ?? Data()
+            let bodyData: Data = bodyBuf.flatMap { buf -> Data? in
+                var b = buf
+                return b.readData(length: b.readableBytes)
+            } ?? Data()
             let headCopy = head
             pendingHead = nil
             bodyBuf = nil
