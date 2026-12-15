@@ -52,7 +52,7 @@ public final class Store {
 
     private let defaults: UserDefaults?
     private var accounts: [Account] = []
-    private var current = 0
+    private var currentIdx = 0
     private var poll = false
 
     public init(defaults: UserDefaults? = .standard) {
@@ -65,7 +65,7 @@ public final class Store {
         guard let raw = defaults?.string(forKey: Store.prefKey), !raw.isEmpty,
               let data = raw.data(using: .utf8),
               let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
-        current = (j["current"] as? Int) ?? 0
+        currentIdx = (j["current"] as? Int) ?? 0
         poll = (j["poll"] as? Bool) ?? false
         if let arr = j["accounts"] as? [[String: Any]] {
             for o in arr {
@@ -73,11 +73,11 @@ public final class Store {
                 if a.valid { accounts.append(a) }
             }
         }
-        if current < 0 || current >= accounts.count { current = accounts.isEmpty ? 0 : accounts.count - 1 }
+        if currentIdx < 0 || currentIdx >= accounts.count { currentIdx = accounts.isEmpty ? 0 : accounts.count - 1 }
     }
 
     public func save() {
-        var j: [String: Any] = ["current": current, "poll": poll]
+        var j: [String: Any] = ["current": currentIdx, "poll": poll]
         j["accounts"] = accounts.map { $0.toJson() }
         if let d = try? JSONSerialization.data(withJSONObject: j),
            let s = String(data: d, encoding: .utf8) {
@@ -86,26 +86,26 @@ public final class Store {
     }
 
     public func list() -> [Account] { accounts }
-    public func currentIndex() -> Int { current }
+    public func currentIndex() -> Int { currentIdx }
     public func current() -> Account? {
         guard !accounts.isEmpty else { return nil }
-        if current < 0 || current >= accounts.count { current = 0 }
-        return accounts[current]
+        if currentIdx < 0 || currentIdx >= accounts.count { currentIdx = 0 }
+        return accounts[currentIdx]
     }
-    public func setCurrent(_ i: Int) { if i >= 0 && i < accounts.count { current = i; save() } }
+    public func setCurrent(_ i: Int) { if i >= 0 && i < accounts.count { currentIdx = i; save() } }
     public func isPoll() -> Bool { poll }
     public func setPoll(_ v: Bool) { poll = v; save() }
     public func add(_ a: Account) {
         if a.telemetryId.isEmpty { a.telemetryId = Store.randomHex(32) }
         if a.addedAt.isEmpty { a.addedAt = String(Int64(Date().timeIntervalSince1970 * 1000)) }
         accounts.append(a)
-        current = accounts.count - 1
+        currentIdx = accounts.count - 1
         save()
     }
     public func remove(_ i: Int) {
         guard i >= 0 && i < accounts.count else { return }
         accounts.remove(at: i)
-        if current >= accounts.count { current = max(0, accounts.count - 1) }
+        if currentIdx >= accounts.count { currentIdx = max(0, accounts.count - 1) }
         save()
     }
     public func update(_ a: Account) { save() }
@@ -126,12 +126,12 @@ public final class Store {
             accounts.append(a)
             added += 1
         }
-        if added > 0 { current = accounts.count - 1; save() }
+        if added > 0 { currentIdx = accounts.count - 1; save() }
         return added
     }
 
     public func exportJsonString() -> String {
-        var j: [String: Any] = ["current": current, "poll": poll]
+        var j: [String: Any] = ["current": currentIdx, "poll": poll]
         j["accounts"] = accounts.map { $0.toJson() }
         let data = (try? JSONSerialization.data(withJSONObject: j, options: [.prettyPrinted, .sortedKeys])) ?? Data()
         return String(data: data, encoding: .utf8) ?? "{}"
