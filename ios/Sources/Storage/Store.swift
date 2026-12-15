@@ -1,3 +1,4 @@
+import Security
 import Foundation
 
 /// 账号存储（UserDefaults JSON，与 Linux accounts.json / Android Store 格式一致）。
