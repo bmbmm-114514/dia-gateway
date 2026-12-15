@@ -13,7 +13,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:lineSpacingExtra="3dp"
-        android:text="输入已开通 Dia 的邮箱，获取 SSO 登录链接并在内置浏览器完成 Atlassian 授权（将使用当前设置的上游代理）。"
+        android:text="输入已开通 Dia 的邮箱，生成 SSO 登录链接，在系统浏览器（Chrome）里完成 Atlassian 授权后把回调链接粘回来。"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:textSize="13sp" />
 

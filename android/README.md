@@ -8,7 +8,7 @@ Material 3 界面，多账号，带额度显示。
 ```
 app/src/main/java/com/dia/gateway/
   MainActivity.java     Material 3 主界面
-  LoginActivity.java    WebView 登录（Atlassian SSO，拦 auth.diabrowser.com/sso 回调）
+  LoginActivity.java    登录（Atlassian SSO，在系统浏览器里打开登录页，粘回回调地址）
   DiaClient.java        Dia 协议：refresh / key-exchange / Watchtower 加密聊天 / 登录 / 额度
   Watchtower.java       ChaCha20-Poly1305 + AAD
   RawHttp.java          经 HTTP 代理(CONNECT) 的手写 HTTP/1.1
