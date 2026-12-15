@@ -1,0 +1,70 @@
+name: iOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "ios-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Build unsigned Release IPA
+        id: build
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcodebuild \
+            -project DiaGateway.xcodeproj \
+            -scheme DiaGateway \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build/xcodebuild.log
+
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/DiaGateway.app"
+          VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Info.plist")
+          IPA_NAME="DiaGateway-iOS-v${VERSION}.ipa"
+          rm -rf build/Payload "build/$IPA_NAME"
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry "$IPA_NAME" Payload)
+          echo "ipa=ios/build/$IPA_NAME" >> "$GITHUB_OUTPUT"
+          ls -la "build/$IPA_NAME"
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DiaGateway-iOS-IPA
+          path: ios/build/DiaGateway-iOS-*.ipa
+
+      - name: Publish to GitHub Release (tag push)
+        if: startsWith(github.ref, 'refs/tags/ios-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          IPA=$(ls ios/build/DiaGateway-iOS-*.ipa | head -n 1)
+          gh release create "$GITHUB_REF_NAME" "$IPA" --title "$GITHUB_REF_NAME" --generate-notes || gh release upload "$GITHUB_REF_NAME" "$IPA" --clobber

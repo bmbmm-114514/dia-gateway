@@ -1,0 +1,53 @@
+name: iOS Tests
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ios/**"
+
+jobs:
+  tests:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec project.yml
+
+      - name: Run unit tests on simulator
+        run: |
+          set -o pipefail
+          mkdir -p build
+          SIM=$(xcrun simctl list devices available -j | python3 -c '
+import json,sys,re
+d=json.load(sys.stdin)
+c=[]
+for rt,devs in d.get("devices",{}).items():
+    if "SimRuntime.iOS-" not in rt: continue
+    nums=[int(n) for n in re.findall(r"\d+",rt)]
+    for x in devs:
+        if x.get("isAvailable") and "iPhone" in x.get("name",""):
+            c.append((nums,x["name"],x["udid"]))
+c.sort(reverse=True)
+print(c[0][2] if c else "")
+')
+          if [ -n "$SIM" ]; then
+            echo "Simulator: $SIM"
+            xcrun simctl boot "$SIM" >/dev/null 2>&1 || true
+            xcrun simctl bootstatus "$SIM" -b || true
+            xcodebuild -project DiaGateway.xcodeproj -scheme DiaGateway -configuration Debug \
+              -destination "platform=iOS Simulator,id=$SIM" \
+              -derivedDataPath build/DerivedDataTests \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" \
+              test 2>&1 | tee build/test.log
+          else
+            echo "::error::no iOS simulator found"; exit 1
+          fi
