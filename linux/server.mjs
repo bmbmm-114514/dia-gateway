@@ -545,6 +545,76 @@ function openaiToAnthropic(messages) {
   return { system: systemParts.length ? systemParts.join("\n\n") : undefined, messages: out };
 }
 
+// Dia 上游只认固定工具名白名单，名单外的工具名会让整单请求 400
+// （"Request contains an unrecognized tool"）。名单来自 magpie-dia（MIT）的反推 + 实测。
+const ALLOWED_TOOLS = new Set([
+  "AskUserQuestion", "Bash", "Edit", "Glob", "Grep", "PowerShell", "Read", "Skill", "Task",
+  "TodoWrite", "ToolSearch", "Write", "DeferredToolPlaceholder",
+  "mcp__dia-tools__fetch_web_content", "mcp__dia-tools__lookup_person", "mcp__dia-tools__open_tabs",
+  "mcp__dia-tools__read_chat", "mcp__dia-tools__read_tabs", "mcp__dia-tools__search_chats",
+  "mcp__dia-tools__search_dia_product_knowledge", "mcp__dia-tools__search_history",
+  "mcp__dia-tools__search_web", "mcp__dia-tools__upload_artifact",
+]);
+
+/** 把工具列表过滤到上游白名单里；同时处理 tool_choice。 */
+function sanitizeTools(tools, toolChoice) {
+  const none = toolChoice === "none" || (toolChoice && typeof toolChoice === "object" && toolChoice.type === "none");
+  if (none) return { tools: undefined, tool_choice: undefined };
+  if (!Array.isArray(tools)) return { tools, tool_choice: toolChoice };
+  const kept = [];
+  const removed = [];
+  for (const t of tools) {
+    const name = String((t && t.name) || "");
+    if (ALLOWED_TOOLS.has(name)) kept.push(t);
+    else removed.push(name);
+  }
+  if (removed.length) console.log(`[dia-proxy] dropped ${removed.length} tool(s) not in upstream allowlist: ${removed.slice(0, 8).join(", ")}`);
+  let tc = toolChoice;
+  if (tc === "required") tc = { type: "any" };
+  else if (tc === "auto") tc = undefined;
+  if (tc && typeof tc === "object" && tc.type === "tool" && !kept.some(t => t.name === tc.name)) tc = undefined;
+  if (kept.length === 0) return { tools: undefined, tool_choice: undefined };
+  return { tools: kept, tool_choice: tc };
+}
+
+/** 修 tool_use / tool_result 配对：孤儿 tool_result 丢掉，缺结果的 tool_use 补一条错误结果。 */
+function repairToolPairs(messages) {
+  if (!Array.isArray(messages)) return messages;
+  const out = [];
+  for (let i = 0; i < messages.length; i++) {
+    const msg = messages[i];
+    const blocks = Array.isArray(msg && msg.content) ? msg.content : null;
+    if (!blocks) { out.push(msg); continue; }
+    if (msg.role === "assistant") {
+      out.push(msg);
+      const toolUses = blocks.filter(b => b && b.type === "tool_use");
+      if (toolUses.length === 0) continue;
+      const next = messages[i + 1];
+      const nextBlocks = next && Array.isArray(next.content) ? next.content : [];
+      const answered = new Set(nextBlocks.filter(b => b && b.type === "tool_result").map(b => String(b.tool_use_id)));
+      const missing = toolUses.filter(b => !answered.has(String(b.id)));
+      if (missing.length === 0) continue;
+      const patch = missing.map(b => ({ type: "tool_result", tool_use_id: b.id, content: "(没有拿到这个工具的返回)", is_error: true }));
+      if (next && next.role === "user" && nextBlocks.some(b => b && b.type === "tool_result")) {
+        messages = messages.map((m, idx) => (idx === i + 1 ? { ...m, content: [...nextBlocks, ...patch] } : m));
+      } else {
+        messages = [...messages.slice(0, i + 1), { role: "user", content: patch }, ...messages.slice(i + 1)];
+      }
+      continue;
+    }
+    if (msg.role === "user" && blocks.some(b => b && b.type === "tool_result")) {
+      const prev = out[out.length - 1];
+      const prevIds = new Set((prev && Array.isArray(prev.content) ? prev.content : []).filter(b => b && b.type === "tool_use").map(b => String(b.id)));
+      const kept = blocks.filter(b => !b || b.type !== "tool_result" || prevIds.has(String(b.tool_use_id)));
+      if (kept.length === 0) continue;
+      out.push({ ...msg, content: kept });
+      continue;
+    }
+    out.push(msg);
+  }
+  return out;
+}
+
 function openaiToolsToAnthropic(tools) {
   if (!Array.isArray(tools)) return undefined;
   return tools.map(t => ({
@@ -823,11 +893,12 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req)).toString());
       const model = normalizeModel(body.model);
       const { system, messages } = openaiToAnthropic(body.messages || []);
+      const st = sanitizeTools(openaiToolsToAnthropic(body.tools), body.tool_choice);
       const acc = pickAccount();
-      const payload = defaultPayload(model, messages, {
+      const payload = defaultPayload(model, repairToolPairs(messages), {
         system,
-        tools: openaiToolsToAnthropic(body.tools),
-        tool_choice: body.tool_choice,
+        tools: st.tools,
+        tool_choice: st.tool_choice,
         temperature: body.temperature,
         max_tokens: body.max_tokens,
         stop_sequences: body.stop,
@@ -875,14 +946,15 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req)).toString());
       const model = normalizeModel(body.model);
       const acc = pickAccount();
+      const st2 = sanitizeTools(body.tools, body.tool_choice);
       // 把客户端发来的 Anthropic 请求补上 Dia 需要的字段
       const payload = {
         model, max_tokens: Number(body.max_tokens) > 0 ? Number(body.max_tokens) : 32000,
         stream: true,
-        messages: body.messages || [],
+        messages: repairToolPairs(body.messages || []),
         system: body.system,
-        tools: body.tools,
-        tool_choice: body.tool_choice,
+        tools: st2.tools,
+        tool_choice: st2.tool_choice,
         temperature: body.temperature,
         stop_sequences: body.stop_sequences,
         thinking: body.thinking || { type: "adaptive", display: "summarized" },
