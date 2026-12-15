@@ -44,8 +44,11 @@ final class ProtocolTests: XCTestCase {
         let seed = Hex.decode("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
         let priv = try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
         XCTAssertEqual(Hex.encode(priv.publicKey.rawRepresentation), "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")
-        let sig = try priv.signature(for: Hex.decode("544553542d555549447c31373030303030303030303030"))
-        XCTAssertEqual(Hex.encode(sig), "8fdca7d83dd9aa9b88831c22a956c84b8f04be9ebbd91dc03dc0c4dceb8f0d7e8963e9799edd7a55ce6d3a9f01b7cb431469aaef1e032469650fa3201441f10e")
+        let msg = Hex.decode("544553542d555549447c31373030303030303030303030")
+        let sig = try priv.signature(for: msg)
+        // iOS 17+ 的 CryptoKit 使用随机化 Ed25519 签名（非 RFC 8032 确定性向量），只能验签不能比对固定 hex。
+        XCTAssertTrue(priv.publicKey.isValidSignature(sig, for: msg))
+        XCTAssertEqual(sig.count, 64)
     }
 
     func testDeviceSignedBlobFormat() {
