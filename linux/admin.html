@@ -63,6 +63,14 @@ label.lb{font-size:13px;color:var(--dim);display:block;margin:10px 0 5px}
     <div id="accounts"><div class="muted">加载中…</div></div>
     <div class="row" style="margin-top:12px">
       <button class="ghost" onclick="refreshCurrent()">刷新当前账号 token</button>
+      <button class="ghost" onclick="exportAccounts()">导出账号 JSON</button>
+    </div>
+    <div id="exportBox" style="display:none;margin-top:10px">
+      <textarea id="exportJson" readonly></textarea>
+      <div class="row" style="margin-top:8px">
+        <button onclick="copyExport()">复制</button>
+        <button class="ghost" onclick="downloadExport()">下载 JSON 文件</button>
+      </div>
     </div>
   </div>
 
@@ -199,6 +207,36 @@ async function refreshCurrent(){
   const j=await api("/admin/api/refresh");
   alert(j.ok?"刷新成功":"刷新失败："+(j.error||""));
   loadStatus(); loadUsage(true);
+}
+
+let exportText = "";
+async function exportAccounts(){
+  const r = await fetch("/admin/api/export");
+  const j = await r.json();
+  if(!j.ok){ alert("导出失败："+(j.error||"")); return; }
+  exportText = JSON.stringify({current:j.current, poll:j.poll, accounts:j.accounts}, null, 1);
+  const ta = $("exportJson"); ta.value = exportText;
+  $("exportBox").style.display = "block";
+  ta.focus(); ta.select();
+}
+function copyExport(){
+  if(!exportText) return;
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(exportText).then(()=>alert("已复制账号 JSON")).catch(()=>fallbackCopy());
+  } else fallbackCopy();
+}
+function fallbackCopy(){
+  const ta = $("exportJson"); ta.select();
+  try{ document.execCommand("copy"); alert("已复制账号 JSON"); }catch(e){ alert("复制失败，请手动选择复制"); }
+}
+function downloadExport(){
+  if(!exportText) return;
+  const blob = new Blob([exportText], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "dia-accounts.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
 }
 
 let loginState = null;

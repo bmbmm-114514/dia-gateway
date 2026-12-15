@@ -18,6 +18,7 @@ import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -37,6 +38,9 @@ import com.google.android.material.progressindicator.LinearProgressIndicator;
 import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -75,6 +79,9 @@ public class MainActivity extends AppCompatActivity {
     private TextView tvLoginLoading;
     private MaterialButton btnAddAccount;
     private MaterialButton btnRefreshToken;
+    private MaterialButton btnTogglePoll;
+    private MaterialButton btnExportAccounts;
+    private TextView tvPollHint;
 
     // 3. 额度卡片
     private TextView tvUsageAccount;
@@ -196,6 +203,9 @@ public class MainActivity extends AppCompatActivity {
         tvLoginLoading = findViewById(R.id.tv_login_loading);
         btnAddAccount = findViewById(R.id.btn_add_account);
         btnRefreshToken = findViewById(R.id.btn_refresh_token);
+        btnTogglePoll = findViewById(R.id.btn_toggle_poll);
+        btnExportAccounts = findViewById(R.id.btn_export_accounts);
+        tvPollHint = findViewById(R.id.tv_poll_hint);
 
         // 3. 额度
         tvUsageAccount = findViewById(R.id.tv_usage_account);
@@ -249,6 +259,8 @@ public class MainActivity extends AppCompatActivity {
 
         btnAddAccount.setOnClickListener(v -> showAddAccountDialog());
         btnRefreshToken.setOnClickListener(v -> refreshCurrentToken());
+        btnTogglePoll.setOnClickListener(v -> togglePoll());
+        btnExportAccounts.setOnClickListener(v -> showExportAccountsDialog());
 
         btnRefreshUsage.setOnClickListener(v -> fetchCurrentUsage(true));
 
@@ -498,6 +510,9 @@ public class MainActivity extends AppCompatActivity {
         tvAccountCount.setText(accounts.size() + " 个账号");
         btnAddAccount.setEnabled(!accountBusy);
         btnRefreshToken.setEnabled(!accountBusy && store.current() != null);
+        btnTogglePoll.setEnabled(!accountBusy && !accounts.isEmpty());
+        btnExportAccounts.setEnabled(!accountBusy && !accounts.isEmpty());
+        updatePollUi();
 
         if (accounts.isEmpty()) {
             tvAccountsEmpty.setVisibility(View.VISIBLE);
@@ -718,6 +733,72 @@ public class MainActivity extends AppCompatActivity {
         }
         btnAddAccount.setEnabled(!loading);
         btnRefreshToken.setEnabled(!loading && store.current() != null);
+    }
+
+    private void updatePollUi() {
+        boolean poll = store.isPoll();
+        btnTogglePoll.setText(poll ? "账号轮询：已开启" : "账号轮询：已关闭");
+        tvPollHint.setText(poll ? "每次请求按顺序轮流使用所有账号" : "所有请求只使用「当前」账号");
+    }
+
+    private void togglePoll() {
+        boolean next = !store.isPoll();
+        store.setPoll(next);
+        Store svcStore = GatewayService.store();
+        if (GatewayService.isRunning() && svcStore != null) {
+            svcStore.setPoll(next);
+        }
+        updatePollUi();
+        snack(next ? "已开启账号轮询：请求将轮流使用所有账号" : "已关闭账号轮询：只使用当前账号");
+    }
+
+    private String buildAccountsJson() {
+        JSONObject root = new JSONObject();
+        try {
+            root.put("current", store.currentIndex());
+            root.put("poll", store.isPoll());
+            JSONArray arr = new JSONArray();
+            for (Store.Account a : store.accounts()) arr.put(a.toJson());
+            root.put("accounts", arr);
+        } catch (Exception ignored) {}
+        try { return root.toString(2); } catch (Exception e) { return root.toString(); }
+    }
+
+    private void showExportAccountsDialog() {
+        List<Store.Account> accounts = store.accounts();
+        if (accounts.isEmpty()) { snack("暂无账号可导出"); return; }
+        final String out = buildAccountsJson();
+        TextView tv = new TextView(this);
+        tv.setText(out);
+        tv.setTextIsSelectable(true);
+        tv.setTypeface(Typeface.MONOSPACE);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+        tv.setTextColor(color(R.color.dia_log_fg));
+        int pad = dp(14);
+        tv.setPadding(pad, pad, pad, pad);
+        ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(color(R.color.dia_log_bg));
+        sv.addView(tv);
+        sv.setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(340)));
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("导出账号 JSON")
+                .setView(sv)
+                .setPositiveButton("复制", (d, w) -> copyToClipboard("账号 JSON", out, "已复制账号 JSON 到剪贴板"))
+                .setNeutralButton("分享", (d, w) -> shareText("Dia 账号 JSON", out))
+                .setNegativeButton("关闭", null)
+                .show();
+    }
+
+    private void shareText(String title, String text) {
+        try {
+            Intent it = new Intent(Intent.ACTION_SEND);
+            it.setType("text/plain");
+            it.putExtra(Intent.EXTRA_SUBJECT, title);
+            it.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(it, title));
+        } catch (Exception e) {
+            copyToClipboard(title, text, "已复制到剪贴板");
+        }
     }
 
     private void syncAccountToRunningGateway(Store.Account updated) {

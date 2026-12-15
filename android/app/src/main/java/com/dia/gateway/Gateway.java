@@ -34,6 +34,7 @@ public final class Gateway {
     private final Store store;
     private final int port;
     private final String apiKey;
+    private int rrCursor = 0;
     private ServerSocket server;
     private volatile boolean running;
     private volatile long lastOk, lastFail;
@@ -82,6 +83,7 @@ public final class Gateway {
             o.put("fail", failCount);
             o.put("last_error", lastError);
             o.put("has_account", store.current() != null);
+            o.put("poll", store.isPoll());
             JSONArray arr = new JSONArray();
             for (String m : DiaClient.MODEL_IDS) arr.put(m);
             o.put("models", arr);
@@ -262,11 +264,29 @@ public final class Gateway {
         return 32000;
     }
 
+    /** 账号轮询：开启时每次请求按顺序取下一个账号（跳过无凭据账号），否则用当前账号。 */
+    private synchronized Store.Account pickAccount() {
+        List<Store.Account> list = store.accounts();
+        if (list.isEmpty()) return null;
+        if (!store.isPoll()) return store.current();
+        List<Store.Account> usable = new ArrayList<>();
+        for (Store.Account a : list) {
+            if (a == null) continue;
+            boolean hasTok = a.token != null && !a.token.isEmpty();
+            boolean hasRef = a.refreshToken != null && !a.refreshToken.isEmpty();
+            if (hasTok || hasRef) usable.add(a);
+        }
+        if (usable.isEmpty()) return store.current();
+        int i = rrCursor % usable.size();
+        rrCursor = (i + 1) % usable.size();
+        return usable.get(i);
+    }
+
     /**
      * 发一次 Dia 对话。openai=true 时输出 OpenAI SSE / JSON；否则输出 Anthropic SSE / JSON。
      */
     private void openChat(OutputStream out, JSONObject payload, String model, boolean stream, boolean openai) throws Exception {
-        Store.Account acc = store.current();
+        Store.Account acc = pickAccount();
         if (acc == null) throw new DiaClient.DiaException("还没有账号，请先在 App 里登录");
         // 填上当前账号的 telemetryId
         payload.put("metadata", metadataFor(acc, Store.randomUuidUpper()));

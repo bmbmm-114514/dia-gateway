@@ -842,6 +842,14 @@ async function handleAdmin(req, res, path, method) {
       return sendJson(res, 200, await fetchUsage(currentAccount()));
     } catch (e) { return sendJson(res, 500, { ok: false, error: String(e.message || e) }); }
   }
+  if (method === "GET" && path === "/admin/api/export") {
+    return sendJson(res, 200, {
+      ok: true,
+      current: currentIndex(),
+      poll: !!STORE.poll,
+      accounts: getAccounts().map(a => ({ ...a })),
+    });
+  }
   if (method === "POST" && path === "/admin/api/poll") {
     try {
       const b = JSON.parse((await readBody(req)).toString() || "{}");

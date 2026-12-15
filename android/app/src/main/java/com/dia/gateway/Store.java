@@ -76,6 +76,7 @@ public final class Store {
     private final SharedPreferences sp;
     private final List<Account> accounts = new ArrayList<>();
     private int current = 0;
+    private boolean poll = false;
 
     public Store(Context ctx) {
         sp = ctx == null ? null : ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
@@ -90,6 +91,7 @@ public final class Store {
         try {
             JSONObject j = new JSONObject(raw);
             current = j.optInt("current", 0);
+            poll = j.optBoolean("poll", false);
             JSONArray arr = j.optJSONArray("accounts");
             if (arr != null) {
                 for (int i = 0; i < arr.length(); i++) {
@@ -111,6 +113,7 @@ public final class Store {
         try {
             JSONObject j = new JSONObject();
             j.put("current", current);
+            j.put("poll", poll);
             JSONArray arr = new JSONArray();
             for (Account a : accounts) arr.put(a.toJson());
             j.put("accounts", arr);
@@ -130,6 +133,9 @@ public final class Store {
     public synchronized void setCurrent(int i) {
         if (i >= 0 && i < accounts.size()) { current = i; save(); }
     }
+    /** 账号轮询开关：开启后请求按顺序轮流使用所有账号。 */
+    public synchronized boolean isPoll() { return poll; }
+    public synchronized void setPoll(boolean v) { poll = v; save(); }
     public synchronized void add(Account a) {
         if (a.telemetryId.isEmpty()) a.telemetryId = randomHex(32);
         if (a.addedAt.isEmpty()) a.addedAt = Long.toString(System.currentTimeMillis());
