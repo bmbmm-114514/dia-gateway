@@ -43,7 +43,8 @@ docker compose up -d --build
 - `POST /v1/chat/completions`（OpenAI，支持 stream）
 - `POST /v1/messages`（Anthropic，支持 stream）
 - `GET /health`（免鉴权）
-- `GET /admin` 管理页（多账号：Atlassian 登录或粘贴 JSON 导入、切换、删除、刷新 token、测试对话、显示额度）
+- `GET /admin` 管理页（多账号：Atlassian 登录或粘贴 JSON 导入、切换、删除、刷新 token、测试对话、试用额度）
+- `GET/POST /admin/api/usage` 当前账号试用额度（POST /subscription/v2/usage）：`tier`、`usedPercent`、`limitPercent`、`periodEndsAt`、`overallEndsAt`
 
 鉴权：`Authorization: Bearer <DIA_ADMIN_PASS>` / `x-api-key: <DIA_ADMIN_PASS>` / HTTP Basic，或 `DIA_API_KEY`。
 

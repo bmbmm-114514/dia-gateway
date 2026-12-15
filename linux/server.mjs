@@ -580,6 +580,43 @@ async function accountClientPost(host, path, payload, token, acc) {
   return { status: r.status, text: raw.toString() };
 }
 
+/** POST /subscription/v2/usage —— 试用额度（trialLimit.currentSession 已用百分比）。 */
+async function fetchUsage(acc) {
+  const a = acc || STATE();
+  if (!a) throw new Error("no account");
+  const token = await ensureToken(a);
+  const r = await accountClientPost("account.diabrowser.engineering", "/subscription/v2/usage", {}, token, a);
+  if (r.status !== 200) throw new Error(`usage HTTP ${r.status}: ${r.text.slice(0, 200)}`);
+  const j = JSON.parse(r.text);
+  const res = j.result && typeof j.result === "object" ? j.result : j;
+  const out = {
+    ok: true,
+    email: a.email || emailFromToken(a.token),
+    tier: "",
+    usedPercent: -1,
+    limitPercent: 100,
+    periodStartsAt: 0,
+    periodEndsAt: 0,
+    overallStartsAt: 0,
+    overallEndsAt: 0,
+  };
+  const trial = res.trialLimit;
+  if (!trial || typeof trial !== "object") return out;
+  out.tier = trial.tier || "";
+  const overall = trial.overall || {};
+  out.overallStartsAt = overall.startsAt || 0;
+  out.overallEndsAt = overall.endsAt || 0;
+  const sess = trial.currentSession || {};
+  const period = sess.period || {};
+  out.periodStartsAt = period.startsAt || 0;
+  out.periodEndsAt = period.endsAt || 0;
+  const lim = sess.usageLimitUnits || {};
+  const used = sess.usedUnits || {};
+  if (typeof lim.minorUnits === "number") out.limitPercent = lim.minorUnits;
+  if (typeof used.minorUnits === "number") out.usedPercent = used.minorUnits;
+  return out;
+}
+
 async function adminBeginLogin(email) {
   email = String(email || "").trim();
   if (!email.includes("@")) throw new Error("需要一个邮箱");
@@ -712,6 +749,11 @@ async function handleAdmin(req, res, path, method) {
       const b = JSON.parse((await readBody(req)).toString() || "{}");
       const r = await adminCompleteLogin(b.email, b.state, b.callback);
       return sendJson(res, 200, r);
+    } catch (e) { return sendJson(res, 500, { ok: false, error: String(e.message || e) }); }
+  }
+  if ((method === "GET" || method === "POST") && path === "/admin/api/usage") {
+    try {
+      return sendJson(res, 200, await fetchUsage(currentAccount()));
     } catch (e) { return sendJson(res, 500, { ok: false, error: String(e.message || e) }); }
   }
   if (method === "POST" && path === "/admin/api/import") {
