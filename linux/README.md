@@ -33,7 +33,8 @@ docker compose up -d --build
 | `DIA_ADMIN_PASS` | 空 = 不鉴权 | 管理页/API 密码（deploy.sh 自动生成随机值） |
 | `DIA_API_KEY` | 空 | 可选，纯 API key（与 ADMIN_PASS 并列有效） |
 | `DIA_STATE` | `/data/state.json` | 旧单账号状态（自动迁移） |
-| `DIA_ACCOUNTS` | `/data/accounts.json` | 多账号存储 |
+| `DIA_ACCOUNTS` | `/data/accounts.json` | 多账号存储（含 `poll` 轮询开关） |
+| `DIA_ACCOUNT_POLL` | 空（关闭） | 设为 `1` 时首次启动默认开启账号轮询（之后以管理页开关为准） |
 
 > DIA_PROXY 留空 = 直连；直连出口若被 Cloudflare 403/470，就填一个能访问 Dia 的 HTTP 代理（可填 docker 宿主机上的代理，如 `http://172.17.0.1:7890`）。
 
@@ -45,6 +46,7 @@ docker compose up -d --build
 - `GET /health`（免鉴权）
 - `GET /admin` 管理页（多账号：Atlassian 登录或粘贴 JSON 导入、切换、删除、刷新 token、测试对话、试用额度）
 - `GET/POST /admin/api/usage` 当前账号试用额度（POST /subscription/v2/usage）：`tier`、`usedPercent`、`limitPercent`、`periodEndsAt`、`overallEndsAt`
+- `POST /admin/api/poll` `{enabled: true|false}` 开关账号轮询（开启后每个对话请求按顺序轮流使用所有账号）
 
 鉴权：`Authorization: Bearer <DIA_ADMIN_PASS>` / `x-api-key: <DIA_ADMIN_PASS>` / HTTP Basic，或 `DIA_API_KEY`。
 

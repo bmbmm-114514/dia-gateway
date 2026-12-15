@@ -56,6 +56,10 @@ label.lb{font-size:13px;color:var(--dim);display:block;margin:10px 0 5px}
 
   <div class="card">
     <h2>账号列表</h2>
+    <div class="row" style="margin-bottom:12px">
+      <button class="ghost" id="pollBtn" onclick="togglePoll()">账号轮询：…</button>
+      <span class="muted" id="pollHint"></span>
+    </div>
     <div id="accounts"><div class="muted">加载中…</div></div>
     <div class="row" style="margin-top:12px">
       <button class="ghost" onclick="refreshCurrent()">刷新当前账号 token</button>
@@ -124,9 +128,22 @@ async function api(path, body){
 }
 function show(id, text){ const e=$(id); e.style.display="block"; e.textContent=text; }
 
+let pollOn = false;
+function renderPoll(){
+  const b = $("pollBtn");
+  b.textContent = "账号轮询：" + (pollOn ? "已开启" : "已关闭");
+  $("pollHint").textContent = pollOn ? "每次请求按顺序轮流使用所有账号" : "所有请求只使用「当前」账号";
+}
+async function togglePoll(){
+  const j = await api("/admin/api/poll", {enabled: !pollOn});
+  if (j.ok){ pollOn = !!j.poll; renderPoll(); }
+  else alert("切换失败：" + (j.error||""));
+}
+
 async function loadStatus(){
   const r = await fetch("/admin/api/status");
   const j = await r.json();
+  pollOn = !!j.poll; renderPoll();
   const box = $("accounts");
   if (!j.accounts || !j.accounts.length){ box.innerHTML = '<div class="muted">还没有账号</div>'; return; }
   box.innerHTML = j.accounts.map((a,i)=>`

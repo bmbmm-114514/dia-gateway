@@ -5,10 +5,10 @@ export function loadAccounts(path) {
   try {
     const j = JSON.parse(fs.readFileSync(path, "utf8"));
     if (Array.isArray(j)) return { current: 0, accounts: j };
-    if (j && Array.isArray(j.accounts)) return { current: Number(j.current) || 0, accounts: j.accounts };
-    if (j && typeof j === "object" && j.uuid) return { current: 0, accounts: [j] };
-    return { current: 0, accounts: [] };
-  } catch { return { current: 0, accounts: [] }; }
+    if (j && Array.isArray(j.accounts)) return { ...j, current: Number(j.current) || 0, accounts: j.accounts, poll: !!j.poll };
+    if (j && typeof j === "object" && j.uuid) return { current: 0, accounts: [j], poll: false };
+    return { current: 0, accounts: [], poll: false };
+  } catch { return { current: 0, accounts: [], poll: false }; }
 }
 export function saveAccounts(path, obj) {
   try { fs.writeFileSync(path, JSON.stringify(obj, null, 1)); } catch (e) { console.error("save accounts:", e.message); }

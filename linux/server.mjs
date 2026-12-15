@@ -67,6 +67,9 @@ try {
   }
 } catch (e) { console.error("migrate state:", e.message); }
 
+if (typeof STORE.poll !== "boolean") {
+  STORE.poll = process.env.DIA_ACCOUNT_POLL === "1";
+}
 function getAccounts() { return STORE.accounts || []; }
 function currentIndex() {
   const a = getAccounts();
@@ -87,6 +90,19 @@ function ensureTelemetry(acc) {
 
 // 兼容老代码：STATE 指向当前账号
 function STATE() { return currentAccount(); }
+
+// ---------------- 账号轮询（round-robin） ----------------
+let pollCursor = 0;
+function pickAccount() {
+  const list = getAccounts();
+  if (!list.length) return null;
+  if (!STORE.poll) return currentAccount();
+  const usable = list.filter(a => a && (a.token || a.refreshToken));
+  if (!usable.length) return currentAccount();
+  const pos = pollCursor % usable.length;
+  pollCursor = (pos + 1) % usable.length;
+  return usable[pos];
+}
 
 // ---------------- device signature ----------------
 function devIdHeader(skHex, uuid, pkHex) {
@@ -288,7 +304,7 @@ async function ensureSessionKey(acc) {
 }
 
 // ---------------- chat call ----------------
-function defaultPayload(model, messages, extra = {}) {
+function defaultPayload(model, messages, extra = {}, acc = null) {
   const known = MODELS.find(m => m.id === model) || MODELS[0];
   let maxTok = Number(extra.max_tokens) > 0 ? Number(extra.max_tokens) : known.output;
   if (maxTok > known.output) maxTok = known.output;
@@ -304,7 +320,7 @@ function defaultPayload(model, messages, extra = {}) {
     stop_sequences: extra.stop_sequences,
     thinking: extra.thinking || { type: "adaptive", display: "summarized" },
     output_config: extra.output_config || { effort: "medium" },
-    metadata: { user_id: JSON.stringify({ device_id: (STATE() && STATE().telemetryId) || "", account_uuid: "", session_id: extra.sessionId || crypto.randomUUID() }) },
+    metadata: { user_id: JSON.stringify({ device_id: ((acc || STATE()) && (acc || STATE()).telemetryId) || "", account_uuid: "", session_id: extra.sessionId || crypto.randomUUID() }) },
     anthropic_version: "vertex-2023-10-16",
     feature: "clia",
     sub_feature: "chat",
@@ -683,7 +699,7 @@ function adminStatus() {
       hasRefresh: !!a.refreshToken,
     };
   });
-  return { ok: true, accounts: list, current: currentIndex() };
+  return { ok: true, accounts: list, current: currentIndex(), poll: !!STORE.poll };
 }
 
 async function adminImport(obj) {
@@ -756,6 +772,15 @@ async function handleAdmin(req, res, path, method) {
       return sendJson(res, 200, await fetchUsage(currentAccount()));
     } catch (e) { return sendJson(res, 500, { ok: false, error: String(e.message || e) }); }
   }
+  if (method === "POST" && path === "/admin/api/poll") {
+    try {
+      const b = JSON.parse((await readBody(req)).toString() || "{}");
+      STORE.poll = !!b.enabled;
+      pollCursor = 0;
+      persist();
+      return sendJson(res, 200, { ok: true, poll: STORE.poll });
+    } catch (e) { return sendJson(res, 500, { ok: false, error: String(e.message || e) }); }
+  }
   if (method === "POST" && path === "/admin/api/import") {
     try {
       const b = JSON.parse((await readBody(req)).toString() || "{}");
@@ -798,6 +823,7 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse((await readBody(req)).toString());
       const model = normalizeModel(body.model);
       const { system, messages } = openaiToAnthropic(body.messages || []);
+      const acc = pickAccount();
       const payload = defaultPayload(model, messages, {
         system,
         tools: openaiToolsToAnthropic(body.tools),
@@ -805,8 +831,8 @@ const server = http.createServer(async (req, res) => {
         temperature: body.temperature,
         max_tokens: body.max_tokens,
         stop_sequences: body.stop,
-      });
-      const { r: up, key, ctx } = await callDia(payload);
+      }, acc);
+      const { r: up, key, ctx } = await callDia(payload, acc);
       const cmplId = "chatcmpl-" + crypto.randomBytes(8).toString("hex");
       const created = Math.floor(Date.now() / 1000);
 
@@ -848,6 +874,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && (path === "/v1/messages" || path === "/messages")) {
       const body = JSON.parse((await readBody(req)).toString());
       const model = normalizeModel(body.model);
+      const acc = pickAccount();
       // 把客户端发来的 Anthropic 请求补上 Dia 需要的字段
       const payload = {
         model, max_tokens: Number(body.max_tokens) > 0 ? Number(body.max_tokens) : 32000,
@@ -860,12 +887,12 @@ const server = http.createServer(async (req, res) => {
         stop_sequences: body.stop_sequences,
         thinking: body.thinking || { type: "adaptive", display: "summarized" },
         output_config: body.output_config || { effort: "medium" },
-        metadata: body.metadata || { user_id: JSON.stringify({ device_id: (STATE() && STATE().telemetryId) || "", account_uuid: "", session_id: crypto.randomUUID() }) },
+        metadata: body.metadata || { user_id: JSON.stringify({ device_id: ((acc || STATE()) && (acc || STATE()).telemetryId) || "", account_uuid: "", session_id: crypto.randomUUID() }) },
         anthropic_version: "vertex-2023-10-16",
         feature: "clia", sub_feature: "chat", qos: "user_blocking",
       };
       for (const k of Object.keys(payload)) if (payload[k] === undefined) delete payload[k];
-      const { r: up, key, ctx } = await callDia(payload);
+      const { r: up, key, ctx } = await callDia(payload, acc);
 
       if (body.stream === false) {
         // 聚合为 Anthropic message 对象
