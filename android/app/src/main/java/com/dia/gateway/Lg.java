@@ -37,6 +37,29 @@ public final class Lg {
         return sb.toString();
     }
 
+    /** 只取警告/错误行（Lg.w 写入的，行内时间戳后紧跟 "! "）。 */
+    public static String errors() {
+        StringBuilder sb = new StringBuilder();
+        synchronized (LINES) {
+            for (String s : LINES) {
+                int i = s.indexOf(' ');
+                if (i >= 0 && i + 1 < s.length() && s.charAt(i + 1) == '!') sb.append(s).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    public static void clearErrors() {
+        synchronized (LINES) {
+            java.util.Iterator<String> it = LINES.iterator();
+            while (it.hasNext()) {
+                String s = it.next();
+                int i = s.indexOf(' ');
+                if (i >= 0 && i + 1 < s.length() && s.charAt(i + 1) == '!') it.remove();
+            }
+        }
+    }
+
     public static void clear() {
         synchronized (LINES) { LINES.clear(); }
     }

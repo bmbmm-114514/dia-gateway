@@ -199,10 +199,12 @@ public final class Gateway {
         } catch (DiaClient.DiaException e) {
             failCount++;
             lastError = String.valueOf(e.getMessage());
+            Lg.w("OpenAI 请求失败 [" + model + "]: " + e.getMessage());
             writeJson(out, 502, "{\"error\":{\"message\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}}");
         } catch (Exception e) {
             failCount++;
             lastError = String.valueOf(e);
+            Lg.w("OpenAI 请求失败 [" + model + "]: " + e);
             writeJson(out, 502, "{\"error\":{\"message\":" + JSONObject.quote(String.valueOf(e)) + "}}");
         }
     }
@@ -435,6 +437,7 @@ public final class Gateway {
         } catch (DiaClient.DiaException e) {
             failCount++;
             lastError = String.valueOf(e.getMessage());
+            Lg.w("Anthropic 请求失败 [" + model + "]: " + e.getMessage());
             JSONObject err = new JSONObject();
             err.put("type", "error");
             JSONObject ed = new JSONObject();
@@ -445,6 +448,7 @@ public final class Gateway {
         } catch (Exception e) {
             failCount++;
             lastError = String.valueOf(e);
+            Lg.w("Anthropic 请求失败 [" + model + "]: " + e);
             writeJson(out, 502, "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":" + JSONObject.quote(String.valueOf(e)) + "}}");
         }
     }

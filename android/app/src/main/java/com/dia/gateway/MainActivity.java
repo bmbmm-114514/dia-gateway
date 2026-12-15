@@ -112,6 +112,10 @@ public class MainActivity extends AppCompatActivity {
     private ScrollView scrollLogs;
     private TextView tvLogs;
 
+    // 7. 错误日志卡片
+    private ScrollView scrollErrLogs;
+    private TextView tvErrLogs;
+
     // 状态字段
     private boolean accountBusy = false;
     private boolean usageLoading = false;
@@ -124,6 +128,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean pendingStartAfterPerm = false;
     private boolean settingsChangedWhileRunning = false;
     private String lastRenderedLog = null;
+    private String lastRenderedErrLog = null;
 
     private final Runnable tickRunnable = new Runnable() {
         @Override
@@ -131,6 +136,7 @@ public class MainActivity extends AppCompatActivity {
             if (isFinishing() || isDestroyed()) return;
             refreshGatewayCard();
             refreshLogs(false);
+            refreshErrorLogs(false);
             handler.postDelayed(this, 1000L);
         }
     };
@@ -235,6 +241,10 @@ public class MainActivity extends AppCompatActivity {
         // 6. 日志
         scrollLogs = findViewById(R.id.scroll_logs);
         tvLogs = findViewById(R.id.tv_logs);
+
+        // 7. 错误日志
+        scrollErrLogs = findViewById(R.id.scroll_err_logs);
+        tvErrLogs = findViewById(R.id.tv_err_logs);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -288,8 +298,36 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btn_clear_logs).setOnClickListener(v -> {
             Lg.clear();
             lastRenderedLog = null;
+            lastRenderedErrLog = null;
             refreshLogs(true);
+            refreshErrorLogs(true);
             snack("日志已清空");
+        });
+
+        findViewById(R.id.btn_copy_err_logs).setOnClickListener(v -> {
+            String logs = Lg.errors();
+            if (logs.trim().isEmpty()) {
+                snack("暂无错误日志");
+            } else {
+                copyToClipboard("Dia 网关错误日志", logs, "已复制错误日志");
+            }
+        });
+
+        findViewById(R.id.btn_clear_err_logs).setOnClickListener(v -> {
+            Lg.clearErrors();
+            lastRenderedErrLog = null;
+            refreshErrorLogs(true);
+            refreshLogs(true);
+            snack("错误日志已清空");
+        });
+
+        scrollErrLogs.setOnTouchListener((v, event) -> {
+            if (v.getParent() != null) {
+                int action = event.getActionMasked();
+                boolean disallow = action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
+                v.getParent().requestDisallowInterceptTouchEvent(disallow);
+            }
+            return false;
         });
 
         // 允许日志框在外部 NestedScrollView 内独立顺滑滚动
@@ -333,6 +371,7 @@ public class MainActivity extends AppCompatActivity {
         renderUsageCard();
         refreshGuideAndSettingsCards();
         refreshLogs(true);
+        refreshErrorLogs(true);
     }
 
     // ==================== 1. 网关控制与状态 ====================
@@ -1086,6 +1125,21 @@ public class MainActivity extends AppCompatActivity {
             String text = raw.endsWith("\n") ? raw.substring(0, raw.length() - 1) : raw;
             tvLogs.setText(text);
             scrollLogs.post(() -> scrollLogs.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    private void refreshErrorLogs(boolean force) {
+        String raw = Lg.errors();
+        if (!force && raw.equals(lastRenderedErrLog)) {
+            return;
+        }
+        lastRenderedErrLog = raw;
+        if (raw.isEmpty()) {
+            tvErrLogs.setText(R.string.err_logs_empty);
+        } else {
+            String text = raw.endsWith("\n") ? raw.substring(0, raw.length() - 1) : raw;
+            tvErrLogs.setText(text);
+            scrollErrLogs.post(() -> scrollErrLogs.fullScroll(View.FOCUS_DOWN));
         }
     }
 
