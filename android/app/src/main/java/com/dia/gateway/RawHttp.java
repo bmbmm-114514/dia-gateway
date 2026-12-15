@@ -36,17 +36,31 @@ public final class RawHttp {
 
     private RawHttp() {}
 
-    /** 代理地址，比如 "http://127.0.0.1:7890"。空则直连。 */
+    /** 规整代理地址：空→""；纯数字端口→http://127.0.0.1:端口；无协议→补 http://。 */
+    public static String normalizeProxy(String proxy) {
+        if (proxy == null) return "";
+        String p = proxy.trim();
+        if (p.isEmpty()) return "";
+        if (p.matches("^\\d+$")) p = "http://127.0.0.1:" + p;
+        if (!p.contains("://")) p = "http://" + p;
+        return p;
+    }
+
+    /** 代理地址，比如 "http://127.0.0.1:7890"。空则直连；格式不对抛 IllegalArgumentException。 */
     public static String[] parseProxy(String proxy) {
-        if (proxy == null) return null;
-        proxy = proxy.trim();
-        if (proxy.isEmpty()) return null;
+        String p = normalizeProxy(proxy);
+        if (p.isEmpty()) return null;
         try {
-            java.net.URI u = java.net.URI.create(proxy);
+            java.net.URI u = java.net.URI.create(p);
             String host = u.getHost();
-            int port = u.getPort() > 0 ? u.getPort() : 80;
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            if (host == null || host.isEmpty()) throw new IllegalArgumentException("missing host");
+            if (!scheme.equals("http") && !scheme.equals("https")) throw new IllegalArgumentException("bad scheme");
+            int port = u.getPort() > 0 ? u.getPort() : (scheme.equals("https") ? 443 : 80);
             return new String[]{host, Integer.toString(port)};
-        } catch (Exception e) { return null; }
+        } catch (Exception e) {
+            throw new IllegalArgumentException("代理地址格式不对（应形如 http://127.0.0.1:7890）：" + proxy);
+        }
     }
 
     private static Socket openSocket(String host, int port, String[] proxy, int timeoutMs) throws Exception {

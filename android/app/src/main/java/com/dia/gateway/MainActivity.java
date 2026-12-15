@@ -1024,6 +1024,7 @@ public class MainActivity extends AppCompatActivity {
     private void showSettingsDialog() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_settings, null);
         TextInputEditText etProxy = view.findViewById(R.id.et_proxy);
+        TextInputLayout tilProxy = view.findViewById(R.id.til_proxy);
         TextInputLayout tilPort = view.findViewById(R.id.til_port);
         TextInputEditText etPort = view.findViewById(R.id.et_port);
         TextInputEditText etApiKey = view.findViewById(R.id.et_api_key);
@@ -1053,7 +1054,7 @@ public class MainActivity extends AppCompatActivity {
         AlertDialog dialog = builder.create();
         dialog.setOnShowListener(dlg -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                if (!applySettingsFromDialog(etProxy, tilPort, etPort, etApiKey)) return;
+                if (!applySettingsFromDialog(etProxy, tilProxy, tilPort, etPort, etApiKey)) return;
                 dialog.dismiss();
                 if (GatewayService.isRunning()) {
                     doRestartGateway("设置已保存，正在重启网关…");
@@ -1067,7 +1068,7 @@ public class MainActivity extends AppCompatActivity {
                 View neutralBtn = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
                 if (neutralBtn != null) {
                     neutralBtn.setOnClickListener(v -> {
-                        if (!applySettingsFromDialog(etProxy, tilPort, etPort, etApiKey)) return;
+                        if (!applySettingsFromDialog(etProxy, tilProxy, tilPort, etPort, etApiKey)) return;
                         settingsChangedWhileRunning = true;
                         dialog.dismiss();
                         refreshAllUi();
@@ -1084,6 +1085,7 @@ public class MainActivity extends AppCompatActivity {
 
     private boolean applySettingsFromDialog(
             TextInputEditText etProxy,
+            TextInputLayout tilProxy,
             TextInputLayout tilPort,
             TextInputEditText etPort,
             TextInputEditText etApiKey
@@ -1102,7 +1104,16 @@ public class MainActivity extends AppCompatActivity {
         }
         tilPort.setError(null);
 
-        String proxy = etProxy.getText() == null ? "" : etProxy.getText().toString().trim();
+        String proxyRaw = etProxy.getText() == null ? "" : etProxy.getText().toString().trim();
+        String proxy;
+        try {
+            proxy = RawHttp.normalizeProxy(proxyRaw);
+            RawHttp.parseProxy(proxy);
+        } catch (Exception e) {
+            tilProxy.setError(e.getMessage());
+            return false;
+        }
+        tilProxy.setError(null);
         String apiKey = etApiKey.getText() == null ? "" : etApiKey.getText().toString().trim();
 
         Prefs.setProxy(this, proxy);

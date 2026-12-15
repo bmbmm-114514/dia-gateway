@@ -24,13 +24,13 @@ public final class Prefs {
 
     /** 上游代理，空 = 直连。 */
     public static String proxy(Context ctx) {
-        return ctx.getSharedPreferences(P, Context.MODE_PRIVATE)
-                .getString(K_PROXY, Gateway.DEFAULT_PROXY);
+        return RawHttp.normalizeProxy(ctx.getSharedPreferences(P, Context.MODE_PRIVATE)
+                .getString(K_PROXY, Gateway.DEFAULT_PROXY));
     }
 
     public static void setProxy(Context ctx, String proxy) {
         ctx.getSharedPreferences(P, Context.MODE_PRIVATE).edit()
-                .putString(K_PROXY, proxy == null ? "" : proxy.trim()).apply();
+                .putString(K_PROXY, RawHttp.normalizeProxy(proxy)).apply();
     }
 
     /** 本地网关的 API key（客户端要带的 Bearer），空 = 不校验。 */
