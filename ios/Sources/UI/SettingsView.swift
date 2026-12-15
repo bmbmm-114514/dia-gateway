@@ -13,7 +13,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section("上游代理") {
-                    TextField("如 http://100.64.0.2:17890（留空直连）", text: $proxy)
+                    TextField("如 http://127.0.0.1:7890（留空直连）", text: $proxy)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                     if !errProxy.isEmpty { Text(errProxy).font(.caption).foregroundColor(.red) }
                     Text("只填端口（如 7890）会当成 http://127.0.0.1:7890").font(.caption2).foregroundColor(.secondary)
