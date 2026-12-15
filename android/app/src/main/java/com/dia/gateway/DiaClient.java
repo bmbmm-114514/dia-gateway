@@ -303,12 +303,18 @@ public final class DiaClient {
                 if (rr.length > Watchtower.NONCE_LEN + Watchtower.TAG_LEN && !text.trim().startsWith("{")) {
                     byte[] nonce = java.util.Arrays.copyOfRange(rr, 0, 12);
                     byte[] sealed = java.util.Arrays.copyOfRange(rr, 12, rr.length);
-                    for (long seq = 0; seq <= 1; seq++) {
-                        try {
-                            byte[] aad = Watchtower.respAad(ctx, CHAT_PATH, seq, String.valueOf(r.status), "body");
-                            text = new String(Watchtower.open(s.key, nonce, sealed, aad), StandardCharsets.UTF_8);
-                            break;
-                        } catch (Exception ignored) {}
+                    // 错误体的事件名是 "body"（不带 sse: 前缀），seq 试 0/1
+                    boolean decoded = false;
+                    for (int si = 0; si < 2 && !decoded; si++) {
+                        boolean sse = si == 1;
+                        for (long seq = 0; seq <= 1; seq++) {
+                            try {
+                                byte[] aad = Watchtower.respAad(ctx, CHAT_PATH, seq, String.valueOf(r.status), "body", sse);
+                                text = new String(Watchtower.open(s.key, nonce, sealed, aad), StandardCharsets.UTF_8);
+                                decoded = true;
+                                break;
+                            } catch (Exception ignored) {}
+                        }
                     }
                 }
             } catch (Exception ignored) {}

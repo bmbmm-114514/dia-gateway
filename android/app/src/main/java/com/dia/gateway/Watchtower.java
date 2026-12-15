@@ -47,8 +47,13 @@ public final class Watchtower {
 
     /** 响应 AAD：label ‖ 00 01 ‖ context ‖ "POST" ‖ path ‖ seq ‖ status ‖ "sse:"+event */
     public static byte[] respAad(byte[] ctx, String path, long seq, String status, String event) {
+        return respAad(ctx, path, seq, status, event, true);
+    }
+
+    /** sse=false 时事件名原样（非 200 的加密错误体事件名是 "body"，不带 sse: 前缀）。 */
+    public static byte[] respAad(byte[] ctx, String path, long seq, String status, String event, boolean sse) {
         String ev = event == null ? "" : event;
-        if (!ev.startsWith("sse:")) ev = "sse:" + ev;
+        if (sse && !ev.startsWith("sse:")) ev = "sse:" + ev;
         ByteArrayOutputStream o = new ByteArrayOutputStream();
         o.write(LABEL, 0, LABEL.length);
         o.write(0x00);

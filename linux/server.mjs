@@ -120,6 +120,7 @@ function devIdHeader(skHex, uuid, pkHex) {
 }
 function signedBlob(acc) {
   const a = acc || STATE();
+  if (!a) throw new Error("还没有账号：请先通过邮箱登录添加账号");
   return devIdHeader(a.sk_hex, a.uuid, a.pk_hex).blob;
 }
 
@@ -235,10 +236,11 @@ function buildReqAad(ctx, path) {
     Buffer.alloc(16), lp(Buffer.from("body")),
   ]);
 }
-function buildRespAad(ctx, path, seq, status, event) {
+function buildRespAad(ctx, path, seq, status, event, sse = true) {
   const u64 = (n) => { const b = Buffer.alloc(8); b.writeBigUInt64BE(BigInt(n)); return b; };
   const lp = (b) => Buffer.concat([u64(b.length), b]);
-  const ev = String(event || "").startsWith("sse:") ? String(event) : "sse:" + String(event);
+  let ev = String(event || "");
+  if (sse && !ev.startsWith("sse:")) ev = "sse:" + ev;
   return Buffer.concat([
     LABEL, Buffer.from([0, 1]), ctx,
     lp(Buffer.from("POST")), lp(Buffer.from(path)),
@@ -371,12 +373,18 @@ async function callDia(payloadObj, acc) {
       const rr = Buffer.from(text.trim(), "base64");
       if (rr.length > NONCE_LEN + TAG_LEN && !/^\s*[{[]/.test(text)) {
         const nonce = rr.subarray(0, 12), sealed = rr.subarray(12);
-        for (const seq of [0, 1]) {
-          try {
-            const aad = buildRespAad(ctx, CHAT_PATH, seq, String(r.status), "body");
-            text = open(s.key, nonce, sealed, aad).toString("utf8");
-            break;
-          } catch {}
+        // 错误体的事件名是 "body"（不带 sse: 前缀），seq 试 0/1
+        let decoded = false;
+        for (const sse of [false, true]) {
+          for (const seq of [0, 1]) {
+            try {
+              const aad = buildRespAad(ctx, CHAT_PATH, seq, String(r.status), "body", sse);
+              text = open(s.key, nonce, sealed, aad).toString("utf8");
+              decoded = true;
+              break;
+            } catch {}
+          }
+          if (decoded) break;
         }
       }
     } catch {}
@@ -641,14 +649,14 @@ function sendHtml(res, status, html) {
   res.end(b);
 }
 function adminOrigin() {
-  return process.env.DIA_PUBLIC_ORIGIN || ("http://" + (STATE().host || "127.0.0.1") + ":" + PORT);
+  return process.env.DIA_PUBLIC_ORIGIN || ("http://" + ((STATE() && STATE().host) || "127.0.0.1") + ":" + PORT);
 }
 
 const ADMIN_HTML = (() => { try { return fs.readFileSync(ADMIN_HTML_PATH, "utf8"); } catch { return "<h1>admin.html missing</h1>"; } })();
 
 async function accountClientPost(host, path, payload, token, acc) {
   await ensureCf(host);
-  const blob = signedBlob(acc);
+  const blob = acc ? signedBlob(acc) : "";
   const headers = {
     "Content-Type": "application/json",
     "User-Agent": UA,
