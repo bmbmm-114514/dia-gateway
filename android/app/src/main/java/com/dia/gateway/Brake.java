@@ -60,6 +60,13 @@ public final class Brake {
     private static String classify(String text, int status) {
         String low = text == null ? "" : text.toLowerCase(Locale.ROOT);
         if (status == 403 && isCloudflareText(low)) return "blocked";
+        // 上游 470/429 的 body 是 {"code":"suspicious_activity","message":"request blocked by counterabuse"}：
+        // code 字段永远是 suspicious_activity，真正区分两类的是 message：
+        //   message 含 counterabuse（频率/传输层判定）→ 短冷却，不是账号被封；
+        //   含 account_mining / ai_farming / brute_forcing / bot_identity 等才是账号级封禁。
+        if (low.contains("counterabuse")) return "counterabuse";
+        if (low.contains("account_mining") || low.contains("ai_farming")
+                || low.contains("brute_forcing") || low.contains("bot_identity")) return "banned";
         if (low.contains("suspicious_activity")) return "banned";
         return "counterabuse";
     }
@@ -89,7 +96,7 @@ public final class Brake {
         if ("blocked".equals(kind)) {
             return "出口被 Cloudflare 拦截（403）：已暂停请求约 " + t + "，建议换节点后再试";
         }
-        return "该账号刚触发上游反滥用风控（470 counterabuse）：已暂停使用该账号约 " + t + "（其他账号不受影响；可换账号/节点，别连续重试）";
+        return "该账号刚触发上游反滥用风控（470/429 counterabuse，频率/传输层判定，不是封号）：已暂停使用该账号约 " + t + "（其他账号不受影响；可换账号/节点，别连续重试）";
     }
 
     /** 检查某 key（账号 uuid 或 "login"）是否在冷却中；全局 403 冷却对所有 key 生效。返回提示或 null。 */

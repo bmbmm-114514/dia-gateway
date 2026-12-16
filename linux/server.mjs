@@ -14,7 +14,7 @@ import { rawRequest, readBodyAll } from "./rawhttp.mjs";
 import { loadAccounts, saveAccounts, emailFromToken, expFromToken, parseCallback, stateFromRedirect } from "./account.mjs";
 
 // ---------------- config ----------------
-const VERSION = "1.11";
+const VERSION = "1.12";
 const UPDATE_REPO = process.env.DIA_UPDATE_REPO || "bmbmm-114514/dia-gateway";
 const PORT = Number(process.env.PORT || 19198);
 const BIND_HOST = process.env.DIA_BIND_IP || "0.0.0.0";
@@ -210,6 +210,12 @@ function isCloudflareText(text) {
 function brakeClassify(status, text) {
   const low = String(text || "").toLowerCase();
   if (status === 403 && isCloudflareText(low)) return "blocked";
+  // 上游 470/429 的 body 是 {"code":"suspicious_activity","message":"request blocked by counterabuse"}：
+  // code 字段永远是 suspicious_activity，真正区分两类的是 message：
+  //   message 含 counterabuse（频率/传输层判定）→ 短冷却，不是账号被封；
+  //   含 account_mining / ai_farming / brute_forcing / bot_identity 等才是账号级封禁。
+  if (low.includes("counterabuse")) return "counterabuse";
+  if (low.includes("account_mining") || low.includes("ai_farming") || low.includes("brute_forcing") || low.includes("bot_identity")) return "banned";
   if (low.includes("suspicious_activity")) return "banned";
   return "counterabuse";
 }
@@ -235,7 +241,7 @@ function brakeMessageFor(kind, ms) {
   if (kind === "blocked") {
     return `出口被 Cloudflare 拦截（403）：已暂停请求约 ${t}，建议换节点后再试`;
   }
-  return `该账号刚触发上游反滥用风控（470 counterabuse）：已暂停使用该账号约 ${t}（其他账号不受影响；可换账号/节点，别连续重试）`;
+  return `该账号刚触发上游反滥用风控（470/429 counterabuse，频率/传输层判定，不是封号）：已暂停使用该账号约 ${t}（其他账号不受影响；可换账号/节点，别连续重试）`;
 }
 /** 检查某个 key（账号 uuid 或 "login"）是否在冷却中；全局 403 冷却对所有 key 生效。返回提示或 null。 */
 function brakeCheck(key) {
