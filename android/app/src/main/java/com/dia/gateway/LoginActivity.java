@@ -51,6 +51,7 @@ public class LoginActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Brake.init(this);
         email = nvl(getIntent().getStringExtra(EXTRA_EMAIL));
         state = nvl(getIntent().getStringExtra(EXTRA_STATE));
         redirect = nvl(getIntent().getStringExtra(EXTRA_REDIRECT));

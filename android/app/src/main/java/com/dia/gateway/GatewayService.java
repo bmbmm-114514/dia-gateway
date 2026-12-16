@@ -45,6 +45,7 @@ public class GatewayService extends Service {
         if (gateway == null) {
             new Thread(() -> {
                 try {
+                    Brake.init(this);
                     store = new Store(this);
                     String proxy = Prefs.proxy(this);
                     String apiKey = Prefs.apiKey(this);

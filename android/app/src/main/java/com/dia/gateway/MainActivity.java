@@ -145,6 +145,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        Brake.init(this);
         store = new Store(this);
 
         bindViews();
@@ -715,11 +716,17 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     setAccountLoading(false, "");
-                    new MaterialAlertDialogBuilder(MainActivity.this)
+                    MaterialAlertDialogBuilder b = new MaterialAlertDialogBuilder(MainActivity.this)
                             .setTitle("获取登录链接失败")
                             .setMessage(msg)
-                            .setPositiveButton("确定", null)
-                            .show();
+                            .setPositiveButton("确定", null);
+                    if (Brake.isBlocked()) {
+                        b.setNeutralButton("我已换节点/网络，清除冷却", (d, w) -> {
+                            Brake.clear();
+                            snack("已清除风控冷却，可重新获取登录链接");
+                        });
+                    }
+                    b.show();
                 });
             }
         }, "dia-login-begin").start();
