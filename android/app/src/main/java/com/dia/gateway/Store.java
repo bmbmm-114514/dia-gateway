@@ -152,6 +152,64 @@ public final class Store {
     }
     public synchronized void update(Account a) { save(); }
 
+    /** 从 JSON 文本导入账号（支持导出格式 {current,poll,accounts:[...]}、{accounts:[...]}、数组或单个账号对象）。
+     *  返回新增数量；重复 uuid 跳过。 */
+    public synchronized int importJson(String text) {
+        if (text == null) throw new IllegalArgumentException("JSON 为空");
+        String t = text.trim();
+        if (t.startsWith("\uFEFF")) t = t.substring(1).trim();
+        JSONObject root;
+        try { root = new JSONObject(t); }
+        catch (Exception e) {
+            try {
+                // 也可能是数组
+                JSONArray arr = new JSONArray(t);
+                return addFromArray(arr, null);
+            } catch (Exception e2) {
+                throw new IllegalArgumentException("不是合法 JSON：" + e.getMessage());
+            }
+        }
+        if (root.has("accounts") && root.optJSONArray("accounts") != null) {
+            int added = addFromArray(root.optJSONArray("accounts"), root);
+            return added;
+        }
+        // 单个账号对象
+        JSONArray one = new JSONArray();
+        one.put(root);
+        return addFromArray(one, null);
+    }
+
+    private int addFromArray(JSONArray arr, JSONObject root) {
+        int added = 0;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Account a = Account.fromJson(o);
+            if (!a.valid()) continue;
+            boolean dup = false;
+            for (Account ex : accounts) {
+                if (ex.uuid.equalsIgnoreCase(a.uuid)) { dup = true; break; }
+            }
+            if (dup) continue;
+            if (a.telemetryId.isEmpty()) a.telemetryId = randomHex(32);
+            if (a.addedAt.isEmpty()) a.addedAt = Long.toString(System.currentTimeMillis());
+            accounts.add(a);
+            added++;
+        }
+        if (added > 0) {
+            if (root != null) {
+                if (root.has("poll")) poll = root.optBoolean("poll", poll);
+                int cur = root.optInt("current", -1);
+                if (cur >= 0 && cur < accounts.size()) current = cur;
+                else current = accounts.size() - 1;
+            } else {
+                current = accounts.size() - 1;
+            }
+            save();
+        }
+        return added;
+    }
+
     // ---------- JWT 小工具 ----------
     public static JSONObject jwtPayload(String token) {
         try {

@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.net.Uri;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
@@ -56,6 +57,7 @@ public class MainActivity extends AppCompatActivity {
     public static volatile boolean pendingRestart = false;
 
     private static final int REQ_POST_NOTIFICATIONS = 1001;
+    private static final int REQ_IMPORT_JSON_FILE = 1002;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Store store;
@@ -81,6 +83,7 @@ public class MainActivity extends AppCompatActivity {
     private MaterialButton btnRefreshToken;
     private MaterialButton btnTogglePoll;
     private MaterialButton btnExportAccounts;
+    private MaterialButton btnImportAccounts;
     private TextView tvPollHint;
 
     // 3. 额度卡片
@@ -218,6 +221,7 @@ public class MainActivity extends AppCompatActivity {
         btnRefreshToken = findViewById(R.id.btn_refresh_token);
         btnTogglePoll = findViewById(R.id.btn_toggle_poll);
         btnExportAccounts = findViewById(R.id.btn_export_accounts);
+        btnImportAccounts = findViewById(R.id.btn_import_accounts);
         tvPollHint = findViewById(R.id.tv_poll_hint);
 
         // 3. 额度
@@ -293,6 +297,7 @@ public class MainActivity extends AppCompatActivity {
         btnRefreshToken.setOnClickListener(v -> refreshCurrentToken());
         btnTogglePoll.setOnClickListener(v -> togglePoll());
         btnExportAccounts.setOnClickListener(v -> showExportAccountsDialog());
+        btnImportAccounts.setOnClickListener(v -> showImportAccountsDialog());
 
         btnRefreshUsage.setOnClickListener(v -> fetchCurrentUsage(true));
 
@@ -573,6 +578,7 @@ public class MainActivity extends AppCompatActivity {
         btnRefreshToken.setEnabled(!accountBusy && store.current() != null);
         btnTogglePoll.setEnabled(!accountBusy && !accounts.isEmpty());
         btnExportAccounts.setEnabled(!accountBusy && !accounts.isEmpty());
+        btnImportAccounts.setEnabled(!accountBusy);
         updatePollUi();
 
         if (accounts.isEmpty()) {
@@ -799,6 +805,7 @@ public class MainActivity extends AppCompatActivity {
             layoutLoginLoading.setVisibility(View.GONE);
         }
         btnAddAccount.setEnabled(!loading);
+        btnImportAccounts.setEnabled(!loading);
         btnRefreshToken.setEnabled(!loading && store.current() != null);
     }
 
@@ -829,6 +836,118 @@ public class MainActivity extends AppCompatActivity {
             root.put("accounts", arr);
         } catch (Exception ignored) {}
         try { return root.toString(2); } catch (Exception e) { return root.toString(); }
+    }
+
+    private void showImportAccountsDialog() {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_import_accounts, null);
+        TextInputLayout tilJson = view.findViewById(R.id.til_import_json);
+        TextInputEditText etJson = view.findViewById(R.id.et_import_json);
+        MaterialButton btnPaste = view.findViewById(R.id.btn_import_paste);
+        MaterialButton btnFile = view.findViewById(R.id.btn_import_file);
+
+        AlertDialog dialog = new MaterialAlertDialogBuilder(this)
+                .setTitle("导入账号 JSON")
+                .setView(view)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("导入", null)
+                .create();
+
+        dialog.setOnShowListener(dlg -> {
+            btnPaste.setOnClickListener(v -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null && cm.hasPrimaryClip()) {
+                        ClipData cd = cm.getPrimaryClip();
+                        if (cd != null && cd.getItemCount() > 0) {
+                            CharSequence t = cd.getItemAt(0).coerceToText(this);
+                            if (t != null && t.length() > 0) {
+                                etJson.setText(t.toString().trim());
+                                tilJson.setError(null);
+                                snack("已粘贴剪贴板内容");
+                                return;
+                            }
+                        }
+                    }
+                    snack("剪贴板里没有文本");
+                } catch (Exception e) {
+                    snack("读取剪贴板失败：" + e.getMessage());
+                }
+            });
+            btnFile.setOnClickListener(v -> {
+                try {
+                    Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    it.addCategory(Intent.CATEGORY_OPENABLE);
+                    it.setType("*/*");
+                    it.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "*/*"});
+                    startActivityForResult(it, REQ_IMPORT_JSON_FILE);
+                    pendingImportDialog = dialog;
+                } catch (Exception e) {
+                    snack("打不开文件选择器：" + e.getMessage());
+                }
+            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                String raw = etJson.getText() == null ? "" : etJson.getText().toString().trim();
+                if (raw.isEmpty()) {
+                    tilJson.setError("请先粘贴或选择账号 JSON");
+                    return;
+                }
+                tilJson.setError(null);
+                try {
+                    int added = store.importJson(raw);
+                    if (added <= 0) {
+                        tilJson.setError("没有可导入的新账号（字段需要 uuid / sk_hex / pk_hex / token 或 refreshToken；重复 uuid 会跳过）");
+                        return;
+                    }
+                    dialog.dismiss();
+                    afterAccountsImported(added);
+                } catch (Exception e) {
+                    tilJson.setError(e.getMessage());
+                }
+            });
+        });
+        dialog.show();
+    }
+
+    private AlertDialog pendingImportDialog;
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_IMPORT_JSON_FILE && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                String text = new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+                if (pendingImportDialog != null && pendingImportDialog.isShowing()) {
+                    TextInputEditText etJson = pendingImportDialog.findViewById(R.id.et_import_json);
+                    TextInputLayout tilJson = pendingImportDialog.findViewById(R.id.til_import_json);
+                    if (etJson != null) etJson.setText(text.trim());
+                    if (tilJson != null) tilJson.setError(null);
+                    snack("已读取文件，点「导入」确认");
+                }
+            } catch (Exception e) {
+                snack("读取文件失败：" + e.getMessage());
+            }
+        }
+    }
+
+    private void afterAccountsImported(int added) {
+        Store svcStore = GatewayService.store();
+        if (GatewayService.isRunning() && svcStore != null) {
+            doRestartGateway("已导入 " + added + " 个账号，正在重启网关…");
+        } else {
+            snack("已导入 " + added + " 个账号");
+        }
+        lastUsage = null;
+        lastUsageError = null;
+        lastUsageAccountUuid = null;
+        refreshGatewayCard();
+        refreshAccountsCard();
+        renderUsageCard();
+        if (store.current() != null) fetchCurrentUsage(false);
     }
 
     private void showExportAccountsDialog() {

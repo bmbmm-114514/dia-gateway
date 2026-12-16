@@ -30,7 +30,7 @@ gradle :app:assembleRelease
 ## 用法
 
 1. 启动 App，如果需要代理，在「设置」里填上游代理地址（默认直连；留空即直连）
-2. 「添加账号」输入 Dia 邮箱 → 打开 Atlassian 登录页 → 登录后自动拦回调换 token
+2. 「添加账号」输入 Dia 邮箱 → 打开 Atlassian 登录页 → 登录后自动拦回调换 token；也可以「导入账号 JSON」（粘贴或选文件，支持 Linux /admin 导出格式）
 3. 「启动网关」→ 本机地址 `http://127.0.0.1:18902/v1`
 4. 其他 App 填 Base URL，模型 `claude-opus-5-5` 等；API Key 默认不校验（可在设置里设）
 5. 额度卡片显示试用额度已用百分比（POST /subscription/v2/usage 的 trialLimit.currentSession）

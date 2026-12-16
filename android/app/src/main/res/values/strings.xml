@@ -16,7 +16,7 @@
 
     <!-- 账号卡片 -->
     <string name="card_accounts_title">Dia 账号</string>
-    <string name="accounts_empty">暂无账号，请点击「添加账号」通过 Atlassian SSO 登录 Dia</string>
+    <string name="accounts_empty">暂无账号：点「添加账号」通过 Atlassian SSO 登录 Dia，或点「导入账号 JSON」导入</string>
     <string name="action_add_account">添加账号</string>
     <string name="action_refresh_token">刷新当前 Token</string>
     <string name="action_set_current">设为当前</string>
