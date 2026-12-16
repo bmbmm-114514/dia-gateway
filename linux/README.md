@@ -47,6 +47,7 @@ docker compose up -d --build
 - `GET /admin` 管理页（多账号：Atlassian 登录或粘贴 JSON 导入、切换、删除、刷新 token、测试对话、试用额度）
 - `GET/POST /admin/api/usage` 当前账号试用额度（POST /subscription/v2/usage）：`tier`、`usedPercent`、`limitPercent`、`periodEndsAt`、`overallEndsAt`
 - `POST /admin/api/poll` `{enabled: true|false}` 开关账号轮询（开启后每个对话请求按顺序轮流使用所有账号）
+- `GET /admin/api/brake` / `POST /admin/api/brake/clear` 上游风控冷却状态 / 手动清除冷却
 - `GET /admin/api/export` 导出全部账号 JSON（`{current, poll, accounts}`，与导入格式一致，可用于迁移到另一台机器/安卓 App）
 
 鉴权：`Authorization: Bearer <DIA_ADMIN_PASS>` / `x-api-key: <DIA_ADMIN_PASS>` / HTTP Basic，或 `DIA_API_KEY`。

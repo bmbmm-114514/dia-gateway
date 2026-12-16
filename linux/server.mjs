@@ -160,6 +160,85 @@ function storeCookies(host, setCookie) {
   }
 }
 
+// ---------------- 上游风控冷却闸（Brake） ----------------
+// 仿 magpie-dia：被 470/429 counterabuse 或 403 Cloudflare 拒过后，冷却期内不再向上游发请求，
+// 避免客户端/后台自动重试把风控冷却越撞越长（表现：被 470 后连登录也 470、加不了新账号）。
+const BRAKE_PATH = ACCOUNTS_PATH.replace(/accounts\.json$/, "brake.json");
+const BRAKE_COOLDOWN = {
+  counterabuse: 10 * 60_000,
+  banned: 60 * 60_000,   // suspicious_activity
+  blocked: 3 * 60_000,   // Cloudflare 403
+};
+let BRAKE = loadBrake();
+
+function loadBrake() {
+  try {
+    const j = JSON.parse(fs.readFileSync(BRAKE_PATH, "utf8"));
+    if (j && typeof j.until === "number") return { until: j.until, kind: String(j.kind || ""), hits: Number(j.hits) || 0 };
+  } catch {}
+  return { until: 0, kind: "", hits: 0 };
+}
+function saveBrake() {
+  try { fs.writeFileSync(BRAKE_PATH, JSON.stringify(BRAKE)); } catch (e) { console.error("[dia-proxy] save brake:", e.message); }
+}
+function isAbuseText(text) {
+  const low = String(text || "").toLowerCase();
+  return low.includes("counterabuse") || low.includes("suspicious_activity");
+}
+function isCloudflareText(text) {
+  const low = String(text || "").toLowerCase();
+  return low.includes("attention required") || low.includes("just a moment") || low.includes("cf-error") || low.includes("cloudflare");
+}
+function brakeRemainingMs() {
+  if (!BRAKE.until) return 0;
+  const now = Date.now();
+  if (now < BRAKE.until) return BRAKE.until - now;
+  BRAKE = { until: 0, kind: "", hits: 0 };
+  saveBrake();
+  return 0;
+}
+function brakeCheck() {
+  const ms = brakeRemainingMs();
+  if (ms <= 0) return null;
+  const sec = Math.ceil(ms / 1000);
+  const t = sec >= 60 ? `${Math.ceil(sec / 60)} 分钟` : `${sec} 秒`;
+  if (BRAKE.kind === "banned") {
+    return `上游反滥用风控（suspicious_activity）：为免加重风控，已暂停向上游发请求，约 ${t} 后可再试（期间别反复重试，可换节点/账号）`;
+  }
+  if (BRAKE.kind === "blocked") {
+    return `出口被 Cloudflare 拦截（403）：已暂停请求约 ${t}，建议换节点后再试`;
+  }
+  return `上游反滥用风控（470 counterabuse）：为免加重风控，已暂停向上游发请求，约 ${t} 后可再试（不要连续重试，可换节点）`;
+}
+function brakeTrip(text, status) {
+  const low = String(text || "").toLowerCase();
+  const now = Date.now();
+  if (BRAKE.until && now >= BRAKE.until) { BRAKE.hits = 0; BRAKE.kind = ""; }
+  BRAKE.hits += 1;
+  let kind = "counterabuse";
+  if (status === 403 && isCloudflareText(low)) kind = "blocked";
+  else if (low.includes("suspicious_activity")) kind = "banned";
+  const base = BRAKE_COOLDOWN[kind] || BRAKE_COOLDOWN.counterabuse;
+  const factor = BRAKE.hits >= 2 ? 2 : 1;
+  BRAKE.until = now + base * factor;
+  BRAKE.kind = kind;
+  saveBrake();
+  console.log(`[dia-proxy] upstream abuse (${kind}): pause requests for ${Math.round(base * factor / 1000)}s`);
+}
+function brakeClear() {
+  BRAKE = { until: 0, kind: "", hits: 0 };
+  saveBrake();
+}
+function brakeNote(status, text) {
+  if (status === 470 || status === 429 || (status === 403 && isCloudflareText(text))) {
+    brakeTrip(text, status);
+  }
+}
+function brakeStatus() {
+  const ms = brakeRemainingMs();
+  return { blocked: ms > 0, remainingMs: ms, kind: BRAKE.kind, hits: BRAKE.hits, message: brakeCheck() || "" };
+}
+
 async function ensureCf(host) {
   // always: do a GET to get cf_bm if absent
   if (cookies.get(host) && cookies.get(host).size) return;
@@ -179,6 +258,8 @@ function refreshToken() {
 }
 
 async function doRefresh(acc) {
+  const bm = brakeCheck();
+  if (bm) throw new Error(bm);
   const a = acc || STATE();
   if (!a) throw new Error("no account");
   const blob = signedBlob(a);
@@ -198,7 +279,11 @@ async function doRefresh(acc) {
   storeCookies("account.diabrowser.engineering", r.headers["set-cookie"]);
   const raw = await readResp(r);
   r.destroy();
-  if (r.status !== 200) throw new Error(`refreshToken HTTP ${r.status}: ${raw.toString().slice(0,200)}`);
+  if (r.status !== 200) {
+    const rt = raw.toString();
+    brakeNote(r.status, rt);
+    throw new Error(`refreshToken HTTP ${r.status}: ${rt.slice(0,200)}`);
+  }
   const j = JSON.parse(raw.toString());
   const res = j.result || j;
   a.token = res.token;
@@ -295,7 +380,11 @@ async function ensureSessionKey(acc) {
   storeCookies("ai-service.diabrowser.engineering", r.headers["set-cookie"]);
   const raw = await readResp(r);
   r.destroy();
-  if (r.status !== 200) throw new Error(`key-exchange HTTP ${r.status}: ${raw.toString().slice(0,200)}`);
+  if (r.status !== 200) {
+    const kt = raw.toString();
+    brakeNote(r.status, kt);
+    throw new Error(`key-exchange HTTP ${r.status}: ${kt.slice(0,200)}`);
+  }
   const kx = JSON.parse(raw.toString());
   let sp = Buffer.from(kx.serverEphemeralPublicKey, "base64");
   if (sp.length === 64) sp = Buffer.concat([Buffer.from([4]), sp]);
@@ -334,6 +423,8 @@ function defaultPayload(model, messages, extra = {}, acc = null) {
 }
 
 async function callDia(payloadObj, acc) {
+  const bm = brakeCheck();
+  if (bm) throw new Error(bm);
   const a = acc || STATE();
   const tok = await ensureToken(a);
   const s = await ensureSessionKey(a);
@@ -389,6 +480,7 @@ async function callDia(payloadObj, acc) {
         }
       }
     } catch {}
+    brakeNote(r.status, text);
     throw new Error(`dia HTTP ${r.status}: ${text.slice(0, 400)}`);
   }
   return { r, key: s.key, ctx };
@@ -688,11 +780,15 @@ async function accountClientPost(host, path, payload, token, acc) {
   storeCookies(host, r.headers["set-cookie"]);
   const raw = await readResp(r);
   r.destroy();
-  return { status: r.status, text: raw.toString() };
+  const text = raw.toString();
+  brakeNote(r.status, text);
+  return { status: r.status, text };
 }
 
 /** POST /subscription/v2/usage —— 试用额度（trialLimit.currentSession 已用百分比）。 */
 async function fetchUsage(acc) {
+  const bm = brakeCheck();
+  if (bm) throw new Error(bm);
   const a = acc || STATE();
   if (!a) throw new Error("no account");
   const token = await ensureToken(a);
@@ -729,6 +825,8 @@ async function fetchUsage(acc) {
 }
 
 async function adminBeginLogin(email) {
+  const bm = brakeCheck();
+  if (bm) throw new Error(bm);
   email = String(email || "").trim();
   if (!email.includes("@")) throw new Error("需要一个邮箱");
   const r = await accountClientPost("account.diabrowser.engineering", "/signin/method?embed_flow=true&rebrand=true", { email }, "", null);
@@ -748,6 +846,8 @@ async function adminBeginLogin(email) {
 }
 
 async function adminCompleteLogin(email, state, callback) {
+  const bm = brakeCheck();
+  if (bm) throw new Error(bm);
   const cb = parseCallback(callback, state || "");
   if (!cb.code) throw new Error("回调里没有 code");
   const email2 = String(email || "").trim() || (LOGIN_SESSIONS.get(cb.state) || {}).email || "";
@@ -799,7 +899,7 @@ function adminStatus() {
       hasRefresh: !!a.refreshToken,
     };
   });
-  return { ok: true, accounts: list, current: currentIndex(), poll: !!STORE.poll };
+  return { ok: true, accounts: list, current: currentIndex(), poll: !!STORE.poll, brake: brakeStatus() };
 }
 
 async function adminImport(obj) {
@@ -879,6 +979,13 @@ async function handleAdmin(req, res, path, method) {
       poll: !!STORE.poll,
       accounts: getAccounts().map(a => ({ ...a })),
     });
+  }
+  if (method === "GET" && path === "/admin/api/brake") {
+    return sendJson(res, 200, { ok: true, ...brakeStatus() });
+  }
+  if (method === "POST" && path === "/admin/api/brake/clear") {
+    brakeClear();
+    return sendJson(res, 200, { ok: true, ...brakeStatus() });
   }
   if (method === "POST" && path === "/admin/api/poll") {
     try {

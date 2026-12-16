@@ -54,6 +54,14 @@ label.lb{font-size:13px;color:var(--dim);display:block;margin:10px 0 5px}
   <h1>Dia Proxy</h1>
   <p class="sub">OpenAI 兼容：<code id="baseurl"></code></p>
 
+  <div class="card" id="brakeCard" style="display:none;border-color:#5a2a2a;background:#2a1618">
+    <h2 style="color:#ff9b9b">上游风控冷却中</h2>
+    <div id="brakeMsg" class="muted"></div>
+    <div class="row" style="margin-top:10px">
+      <button class="ghost" onclick="clearBrake()">我已换节点/网络，清除冷却</button>
+    </div>
+  </div>
+
   <div class="card">
     <h2>账号列表</h2>
     <div class="row" style="margin-bottom:12px">
@@ -148,10 +156,26 @@ async function togglePoll(){
   else alert("切换失败：" + (j.error||""));
 }
 
+function renderBrake(b){
+  const card = $("brakeCard");
+  if (!card) return;
+  if (b && b.blocked){
+    card.style.display = "block";
+    $("brakeMsg").textContent = b.message || ("冷却中，剩余 " + Math.ceil((b.remainingMs||0)/1000) + " 秒");
+  } else {
+    card.style.display = "none";
+  }
+}
+async function clearBrake(){
+  const j = await api("/admin/api/brake/clear", {});
+  renderBrake(j);
+  loadStatus();
+}
 async function loadStatus(){
   const r = await fetch("/admin/api/status");
   const j = await r.json();
   pollOn = !!j.poll; renderPoll();
+  renderBrake(j.brake);
   const box = $("accounts");
   if (!j.accounts || !j.accounts.length){ box.innerHTML = '<div class="muted">还没有账号</div>'; return; }
   box.innerHTML = j.accounts.map((a,i)=>`
