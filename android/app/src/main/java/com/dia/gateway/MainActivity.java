@@ -116,6 +116,11 @@ public class MainActivity extends AppCompatActivity {
     private ScrollView scrollErrLogs;
     private TextView tvErrLogs;
 
+    // 8. 更新提示
+    private LinearLayout updateBanner;
+    private TextView tvUpdateMsg;
+    private UpdateChecker.Info lastUpdateInfo = null;
+
     // 状态字段
     private boolean accountBusy = false;
     private boolean usageLoading = false;
@@ -179,6 +184,7 @@ public class MainActivity extends AppCompatActivity {
         }
 
         refreshAllUi();
+        checkForUpdates(false);
         handler.removeCallbacks(tickRunnable);
         handler.postDelayed(tickRunnable, 1000L);
     }
@@ -246,6 +252,10 @@ public class MainActivity extends AppCompatActivity {
         // 7. 错误日志
         scrollErrLogs = findViewById(R.id.scroll_err_logs);
         tvErrLogs = findViewById(R.id.tv_err_logs);
+
+        // 8. 更新提示
+        updateBanner = findViewById(R.id.update_banner);
+        tvUpdateMsg = findViewById(R.id.tv_update_msg);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -256,6 +266,17 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btn_copy_gateway_url).setOnClickListener(v -> {
             String url = currentBaseUrl();
             copyToClipboard("Base URL", url, "已复制网关地址：" + url);
+        });
+
+        findViewById(R.id.btn_update_open).setOnClickListener(v -> {
+            UpdateChecker.Info info = lastUpdateInfo != null ? lastUpdateInfo : UpdateChecker.cached(this);
+            String url = (info != null && info.url != null && !info.url.isEmpty()) ? info.url
+                    : "https://github.com/" + UpdateChecker.REPO + "/releases/latest";
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+            } catch (Exception e) {
+                copyToClipboard("更新地址", url, "已复制更新地址");
+            }
         });
 
         btnToggleGateway.setOnClickListener(v -> {
@@ -720,7 +741,7 @@ public class MainActivity extends AppCompatActivity {
                             .setTitle("获取登录链接失败")
                             .setMessage(msg)
                             .setPositiveButton("确定", null);
-                    if (Brake.isBlocked()) {
+                    if (Brake.isLoginBlocked()) {
                         b.setNeutralButton("我已换节点/网络，清除冷却", (d, w) -> {
                             Brake.clear();
                             snack("已清除风控冷却，可重新获取登录链接");
@@ -1158,6 +1179,33 @@ public class MainActivity extends AppCompatActivity {
             String text = raw.endsWith("\n") ? raw.substring(0, raw.length() - 1) : raw;
             tvErrLogs.setText(text);
             scrollErrLogs.post(() -> scrollErrLogs.fullScroll(View.FOCUS_DOWN));
+        }
+    }
+
+    // ==================== 8. 自动检查更新 ====================
+
+    private void checkForUpdates(boolean force) {
+        if (!force) {
+            UpdateChecker.Info cached = UpdateChecker.cached(this);
+            if (cached.ok) renderUpdateBanner(cached);
+            long at = getSharedPreferences("dia-update", MODE_PRIVATE).getLong("at", 0);
+            if (System.currentTimeMillis() - at < 6 * 3600 * 1000L) return;
+        }
+        new Thread(() -> {
+            UpdateChecker.Info info = UpdateChecker.check();
+            if (!info.ok) return;
+            UpdateChecker.save(this, info);
+            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) renderUpdateBanner(info); });
+        }, "dia-update-check").start();
+    }
+
+    private void renderUpdateBanner(UpdateChecker.Info info) {
+        lastUpdateInfo = info;
+        if (info != null && info.hasUpdate) {
+            updateBanner.setVisibility(View.VISIBLE);
+            tvUpdateMsg.setText("发现新版本 v" + info.latest + "（当前 v" + info.current + "）");
+        } else {
+            updateBanner.setVisibility(View.GONE);
         }
     }
 

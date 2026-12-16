@@ -72,14 +72,14 @@ public final class DiaClient {
         this.proxy = proxy;
     }
 
-    private void checkBrake() throws Exception {
-        String msg = Brake.blockMessage();
+    private void checkBrake(String key) throws Exception {
+        String msg = Brake.blockMessage(key);
         if (msg != null) throw new DiaException(msg, 470);
     }
 
-    private void noteResponse(RawHttp.Response r, String bodyText) {
+    private void noteResponse(RawHttp.Response r, String bodyText, String key) {
         if (r.status == 470 || r.status == 429 || (r.status == 403 && Brake.isCloudflareText(bodyText))) {
-            Brake.trip(bodyText, r.status);
+            Brake.trip(bodyText, r.status, key);
         }
     }
 
@@ -158,7 +158,7 @@ public final class DiaClient {
 
     public void refresh(Store.Account acc) throws Exception {
         synchronized (refreshLock) {
-            checkBrake();
+            checkBrake(acc.uuid);
             if (acc.refreshToken == null || acc.refreshToken.isEmpty()) throw new DiaException("没有 refreshToken，无法续期", 401);
             Device dev = acc.device();
             String blob = dev.signedBlob();
@@ -176,7 +176,7 @@ public final class DiaClient {
             storeCookies(ACCOUNT_HOST, r);
             if (r.status != 200) {
                 String rt = r.text();
-                noteResponse(r, rt);
+                noteResponse(r, rt, acc.uuid);
                 throw new DiaException("refreshToken HTTP " + r.status + ": " + trim(rt, 200), r.status);
             }
             JSONObject j = new JSONObject(r.text());
@@ -189,6 +189,7 @@ public final class DiaClient {
             if (acc.email == null || acc.email.isEmpty()) acc.email = Store.emailFromToken(tok);
             if (store != null) store.update(acc);
             sessions.remove(acc.uuid);
+            Brake.reset(acc.uuid);
             Lg.i("token 已续期 " + (acc.email.isEmpty() ? acc.uuid : acc.email));
         }
     }
@@ -231,6 +232,7 @@ public final class DiaClient {
     }
 
     private SessionKey ensureSessionKey(Store.Account acc) throws Exception {
+        checkBrake(acc.uuid);
         String tok = ensureToken(acc);
         SessionKey cached = sessions.get(acc.uuid);
         if (cached != null && System.currentTimeMillis() - cached.at < 20 * 60 * 1000L && cached.kms != null) return cached;
@@ -252,7 +254,11 @@ public final class DiaClient {
         RawHttp.Response r = RawHttp.request(proxy, AI_HOST, "POST", KEY_PATH, h,
                 body.toString().getBytes(StandardCharsets.UTF_8), TIMEOUT);
         storeCookies(AI_HOST, r);
-        if (r.status != 200) throw new DiaException("key-exchange HTTP " + r.status + ": " + trim(r.text(), 200), r.status);
+        if (r.status != 200) {
+            String kt = r.text();
+            noteResponse(r, kt, acc.uuid);
+            throw new DiaException("key-exchange HTTP " + r.status + ": " + trim(kt, 200), r.status);
+        }
         JSONObject kx = new JSONObject(r.text());
         byte[] sp = Base64.getDecoder().decode(kx.optString("serverEphemeralPublicKey", ""));
         PublicKey serverPub = decodeServerKey(sp);
@@ -277,7 +283,7 @@ public final class DiaClient {
     }
 
     public ChatResult openChat(Store.Account acc, JSONObject payload) throws Exception {
-        checkBrake();
+        checkBrake(acc.uuid);
         String tok = ensureToken(acc);
         SessionKey s = ensureSessionKey(acc);
         byte[] ctx = Watchtower.randomCtx();
@@ -336,9 +342,10 @@ public final class DiaClient {
                     }
                 }
             } catch (Exception ignored) {}
-            noteResponse(r, text);
+            noteResponse(r, text, acc.uuid);
             throw new DiaException("dia HTTP " + r.status + ": " + trim(text, 400), r.status);
         }
+        Brake.reset(acc.uuid);
         return out;
     }
 
@@ -427,14 +434,14 @@ public final class DiaClient {
     public LoginBegin loginBegin(String email) throws Exception {
         email = email.trim();
         if (!email.contains("@")) throw new DiaException("需要一个邮箱");
-        checkBrake();
+        checkBrake(Brake.KEY_LOGIN);
         ensureCf(ACCOUNT_HOST, null, null);
         JSONObject body = new JSONObject();
         body.put("email", email);
         RawHttp.Response r = accountCall("POST", "/signin/method?embed_flow=true&rebrand=true", null, null, body);
         if (r.status != 200) {
             String bt = r.text();
-            noteResponse(r, bt);
+            noteResponse(r, bt, Brake.KEY_LOGIN);
             throw new DiaException("signin/method HTTP " + r.status + ": " + trim(bt, 200), r.status);
         }
         JSONObject j = new JSONObject(r.text());
@@ -481,7 +488,7 @@ public final class DiaClient {
     }
 
     public Store.Account loginComplete(String email, String state, String callback) throws Exception {
-        checkBrake();
+        checkBrake(Brake.KEY_LOGIN);
         String[] cs = parseCallback(callback, state);
         String code = cs[0], st = cs[1];
         if (code.isEmpty()) throw new DiaException("回调里没有 code");
@@ -496,7 +503,7 @@ public final class DiaClient {
         RawHttp.Response r = accountCall("POST", "/signin/initialAuth?embed_flow=true", null, dev, body);
         if (r.status != 200) {
             String bodyText = trim(r.text(), 300);
-            noteResponse(r, bodyText);
+            noteResponse(r, bodyText, Brake.KEY_LOGIN);
             if (bodyText.contains("sso_state_expired")) {
                 throw new DiaException("SSO 登录已过期（约 15 分钟有效）：请重新点「添加账号」获取新的登录链接，完成 Atlassian 登录后尽快粘贴回调地址", r.status);
             }
@@ -516,6 +523,7 @@ public final class DiaClient {
         acc.email = email.trim().isEmpty() ? Store.emailFromToken(tok) : email.trim();
         acc.telemetryId = Store.randomHex(32);
         acc.addedAt = Long.toString(System.currentTimeMillis());
+        Brake.reset(Brake.KEY_LOGIN);
         return acc;
     }
 
@@ -533,7 +541,7 @@ public final class DiaClient {
 
     /** POST /subscription/v2/usage —— 返回 trialLimit.currentSession 的百分比。 */
     public Usage fetchUsage(Store.Account acc) throws Exception {
-        checkBrake();
+        checkBrake(acc.uuid);
         Usage u = new Usage();
         String tok = ensureToken(acc);
         ensureCf(ACCOUNT_HOST, "Bearer " + tok, acc.device().signedHeader());
@@ -545,7 +553,7 @@ public final class DiaClient {
         storeCookies(ACCOUNT_HOST, r);
         if (r.status != 200) {
             String ut = r.text();
-            noteResponse(r, ut);
+            noteResponse(r, ut, acc.uuid);
             throw new DiaException("usage HTTP " + r.status + ": " + trim(ut, 200), r.status);
         }
         JSONObject j = new JSONObject(r.text());

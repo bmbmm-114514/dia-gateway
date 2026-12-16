@@ -52,13 +52,22 @@ label.lb{font-size:13px;color:var(--dim);display:block;margin:10px 0 5px}
 <body>
 <div class="wrap">
   <h1>Dia Proxy</h1>
-  <p class="sub">OpenAI 兼容：<code id="baseurl"></code></p>
+  <p class="sub">OpenAI 兼容：<code id="baseurl"></code> · <span id="verLine"></span></p>
+
+  <div class="card" id="updateCard" style="display:none;border-color:#1f4d7a;background:#10202f">
+    <h2 style="color:#79c0ff">发现新版本</h2>
+    <div id="updateMsg" class="muted" style="white-space:pre-wrap"></div>
+    <div class="row" style="margin-top:10px">
+      <a id="updateLink" href="#" target="_blank" rel="noopener noreferrer" style="color:#79c0ff">打开 Release 页面 ↗</a>
+      <button class="ghost" onclick="checkUpdate(true)">重新检查</button>
+    </div>
+  </div>
 
   <div class="card" id="brakeCard" style="display:none;border-color:#5a2a2a;background:#2a1618">
-    <h2 style="color:#ff9b9b">上游风控冷却中</h2>
-    <div id="brakeMsg" class="muted"></div>
+    <h2 style="color:#ff9b9b">上游风控冷却中（按账号隔离，其他账号不受影响）</h2>
+    <div id="brakeMsg" class="muted" style="white-space:pre-wrap"></div>
     <div class="row" style="margin-top:10px">
-      <button class="ghost" onclick="clearBrake()">我已换节点/网络，清除冷却</button>
+      <button class="ghost" onclick="clearBrake()">我已换节点/网络，全部清除冷却</button>
     </div>
   </div>
 
@@ -156,12 +165,35 @@ async function togglePoll(){
   else alert("切换失败：" + (j.error||""));
 }
 
+async function checkUpdate(force){
+  try{
+    const r = await fetch("/admin/api/update" + (force ? "?force=1" : ""));
+    const j = await r.json();
+    if (!j.ok) return;
+    $("verLine").textContent = "当前 v" + j.current + (j.latest ? " · 最新 v" + j.latest : "") + (j.error ? "（检查更新失败：" + j.error + "）" : "");
+    const card = $("updateCard");
+    if (j.hasUpdate){
+      card.style.display = "block";
+      $("updateMsg").textContent = "当前 v" + j.current + " → 最新 v" + j.latest + (j.notes ? "\n" + j.notes : "");
+      $("updateLink").href = j.url || "#";
+    } else {
+      card.style.display = "none";
+    }
+  }catch(e){}
+}
 function renderBrake(b){
   const card = $("brakeCard");
   if (!card) return;
   if (b && b.blocked){
     card.style.display = "block";
-    $("brakeMsg").textContent = b.message || ("冷却中，剩余 " + Math.ceil((b.remainingMs||0)/1000) + " 秒");
+    const lines = [];
+    if (b.globalBlocked) lines.push("⚠ " + (b.message || "出口被 Cloudflare 拦截"));
+    const entries = b.entries || [];
+    for (const e of entries){
+      if (e.key === "__global__") continue;
+      lines.push((e.key === "login" ? "登录接口" : "账号 " + e.key.slice(0,8)) + "：" + e.message);
+    }
+    $("brakeMsg").textContent = lines.join("\n") || b.message || "冷却中";
   } else {
     card.style.display = "none";
   }
@@ -321,6 +353,8 @@ async function runTest(){
 
 loadStatus();
 loadUsage(false);
+checkUpdate(false);
+setInterval(() => checkUpdate(false), 6 * 3600 * 1000);
 </script>
 </body>
 </html>

@@ -270,18 +270,30 @@ public final class Gateway {
     }
 
     /** 账号轮询：开启时每次请求按顺序取下一个账号（跳过无凭据账号），否则用当前账号。 */
-    private synchronized Store.Account pickAccount() {
+    private synchronized Store.Account pickAccount() throws Exception {
         List<Store.Account> list = store.accounts();
         if (list.isEmpty()) return null;
-        if (!store.isPoll()) return store.current();
-        List<Store.Account> usable = new ArrayList<>();
+        // 跳过处于上游风控冷却中的账号（冷却按账号隔离，其他账号照常可用）
+        List<Store.Account> fresh = new ArrayList<>();
         for (Store.Account a : list) {
-            if (a == null) continue;
+            if (a != null && !Brake.accountCooling(a.uuid)) fresh.add(a);
+        }
+        if (fresh.isEmpty()) {
+            String msg = Brake.blockMessage(list.get(0).uuid);
+            throw new DiaClient.DiaException(msg != null ? msg : "所有账号均处于上游风控冷却中", 470);
+        }
+        if (!store.isPoll()) {
+            Store.Account cur = store.current();
+            if (cur != null && !Brake.accountCooling(cur.uuid)) return cur;
+            return fresh.get(0);
+        }
+        List<Store.Account> usable = new ArrayList<>();
+        for (Store.Account a : fresh) {
             boolean hasTok = a.token != null && !a.token.isEmpty();
             boolean hasRef = a.refreshToken != null && !a.refreshToken.isEmpty();
             if (hasTok || hasRef) usable.add(a);
         }
-        if (usable.isEmpty()) return store.current();
+        if (usable.isEmpty()) return fresh.get(0);
         int i = rrCursor % usable.size();
         rrCursor = (i + 1) % usable.size();
         return usable.get(i);

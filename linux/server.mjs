@@ -14,6 +14,8 @@ import { rawRequest, readBodyAll } from "./rawhttp.mjs";
 import { loadAccounts, saveAccounts, emailFromToken, expFromToken, parseCallback, stateFromRedirect } from "./account.mjs";
 
 // ---------------- config ----------------
+const VERSION = "1.11";
+const UPDATE_REPO = process.env.DIA_UPDATE_REPO || "bmbmm-114514/dia-gateway";
 const PORT = Number(process.env.PORT || 19198);
 const BIND_HOST = process.env.DIA_BIND_IP || "0.0.0.0";
 const PROXY_URL = process.env.DIA_PROXY || "";   // 空 = 直连；如 http://127.0.0.1:7890 或 http://172.17.0.1:7890
@@ -96,9 +98,20 @@ let pollCursor = 0;
 function pickAccount() {
   const list = getAccounts();
   if (!list.length) return null;
-  if (!STORE.poll) return currentAccount();
-  const usable = list.filter(a => a && (a.token || a.refreshToken));
-  if (!usable.length) return currentAccount();
+  const notCooling = list.filter(a => a && !accountCooling(a));
+  if (!notCooling.length) {
+    // 全部账号都在冷却：抛出首个冷却提示（不再向上游发请求）
+    const first = list.find(a => a && brakeCheck(a.uuid));
+    const bm = brakeCheck(list[0].uuid) || "所有账号均处于上游风控冷却中";
+    throw new Error(bm);
+  }
+  if (!STORE.poll) {
+    const cur = currentAccount();
+    if (cur && !accountCooling(cur)) return cur;
+    return notCooling[0];
+  }
+  const usable = notCooling.filter(a => a.token || a.refreshToken);
+  if (!usable.length) return notCooling[0];
   const pos = pollCursor % usable.length;
   pollCursor = (pos + 1) % usable.length;
   return usable[pos];
@@ -160,9 +173,12 @@ function storeCookies(host, setCookie) {
   }
 }
 
-// ---------------- 上游风控冷却闸（Brake） ----------------
-// 仿 magpie-dia：被 470/429 counterabuse 或 403 Cloudflare 拒过后，冷却期内不再向上游发请求，
-// 避免客户端/后台自动重试把风控冷却越撞越长（表现：被 470 后连登录也 470、加不了新账号）。
+// ---------------- 上游风控冷却闸（Brake，按账号隔离） ----------------
+// 470/429 分两类：
+//   suspicious_activity（账号被标记/封号）→ 只冷却该账号，其他账号照常可用
+//   counterabuse（传输层/频率风控）→ 只冷却该账号（其他账号仍可试）
+//   403 Cloudflare（出口 IP 被封）→ 全局短冷却
+// 登录接口（无账号）用独立 key "login"，不连坐已有账号。
 const BRAKE_PATH = ACCOUNTS_PATH.replace(/accounts\.json$/, "brake.json");
 const BRAKE_COOLDOWN = {
   counterabuse: 10 * 60_000,
@@ -174,9 +190,11 @@ let BRAKE = loadBrake();
 function loadBrake() {
   try {
     const j = JSON.parse(fs.readFileSync(BRAKE_PATH, "utf8"));
-    if (j && typeof j.until === "number") return { until: j.until, kind: String(j.kind || ""), hits: Number(j.hits) || 0 };
+    if (j && typeof j === "object") {
+      return { entries: (j.entries && typeof j.entries === "object") ? j.entries : {} };
+    }
   } catch {}
-  return { until: 0, kind: "", hits: 0 };
+  return { entries: {} };
 }
 function saveBrake() {
   try { fs.writeFileSync(BRAKE_PATH, JSON.stringify(BRAKE)); } catch (e) { console.error("[dia-proxy] save brake:", e.message); }
@@ -189,55 +207,128 @@ function isCloudflareText(text) {
   const low = String(text || "").toLowerCase();
   return low.includes("attention required") || low.includes("just a moment") || low.includes("cf-error") || low.includes("cloudflare");
 }
-function brakeRemainingMs() {
-  if (!BRAKE.until) return 0;
-  const now = Date.now();
-  if (now < BRAKE.until) return BRAKE.until - now;
-  BRAKE = { until: 0, kind: "", hits: 0 };
-  saveBrake();
-  return 0;
+function brakeClassify(status, text) {
+  const low = String(text || "").toLowerCase();
+  if (status === 403 && isCloudflareText(low)) return "blocked";
+  if (low.includes("suspicious_activity")) return "banned";
+  return "counterabuse";
 }
-function brakeCheck() {
-  const ms = brakeRemainingMs();
-  if (ms <= 0) return null;
+function brakeEntryActive(key) {
+  const e = BRAKE.entries[key];
+  if (!e || !e.until) return null;
+  const now = Date.now();
+  if (now < e.until) return e;
+  delete BRAKE.entries[key];
+  saveBrake();
+  return null;
+}
+function brakeRemainingMs(key) {
+  const e = brakeEntryActive(key);
+  return e ? e.until - Date.now() : 0;
+}
+function brakeMessageFor(kind, ms) {
   const sec = Math.ceil(ms / 1000);
   const t = sec >= 60 ? `${Math.ceil(sec / 60)} 分钟` : `${sec} 秒`;
-  if (BRAKE.kind === "banned") {
-    return `上游反滥用风控（suspicious_activity）：为免加重风控，已暂停向上游发请求，约 ${t} 后可再试（期间别反复重试，可换节点/账号）`;
+  if (kind === "banned") {
+    return `该账号被上游反滥用标记（suspicious_activity）：已暂停使用该账号约 ${t}（其他账号不受影响；可换账号或稍后再试）`;
   }
-  if (BRAKE.kind === "blocked") {
+  if (kind === "blocked") {
     return `出口被 Cloudflare 拦截（403）：已暂停请求约 ${t}，建议换节点后再试`;
   }
-  return `上游反滥用风控（470 counterabuse）：为免加重风控，已暂停向上游发请求，约 ${t} 后可再试（不要连续重试，可换节点）`;
+  return `该账号刚触发上游反滥用风控（470 counterabuse）：已暂停使用该账号约 ${t}（其他账号不受影响；可换账号/节点，别连续重试）`;
 }
-function brakeTrip(text, status) {
-  const low = String(text || "").toLowerCase();
+/** 检查某个 key（账号 uuid 或 "login"）是否在冷却中；全局 403 冷却对所有 key 生效。返回提示或 null。 */
+function brakeCheck(key) {
+  const g = brakeEntryActive("__global__");
+  if (g) return brakeMessageFor(g.kind, g.until - Date.now());
+  const k = key || "login";
+  const e = brakeEntryActive(k);
+  if (e) return brakeMessageFor(e.kind, e.until - Date.now());
+  return null;
+}
+function brakeTrip(text, status, key) {
+  const kind = brakeClassify(status, text);
+  const k = kind === "blocked" ? "__global__" : (key || "login");
   const now = Date.now();
-  if (BRAKE.until && now >= BRAKE.until) { BRAKE.hits = 0; BRAKE.kind = ""; }
-  BRAKE.hits += 1;
-  let kind = "counterabuse";
-  if (status === 403 && isCloudflareText(low)) kind = "blocked";
-  else if (low.includes("suspicious_activity")) kind = "banned";
+  const prev = BRAKE.entries[k];
+  let hits = (prev && prev.until && now < prev.until) ? (Number(prev.hits) || 0) + 1 : 1;
   const base = BRAKE_COOLDOWN[kind] || BRAKE_COOLDOWN.counterabuse;
-  const factor = BRAKE.hits >= 2 ? 2 : 1;
-  BRAKE.until = now + base * factor;
-  BRAKE.kind = kind;
+  const factor = hits >= 2 ? 2 : 1;
+  BRAKE.entries[k] = { until: now + base * factor, kind, hits };
   saveBrake();
-  console.log(`[dia-proxy] upstream abuse (${kind}): pause requests for ${Math.round(base * factor / 1000)}s`);
+  console.log(`[dia-proxy] upstream abuse (${kind}) on ${k}: pause ${Math.round(base * factor / 1000)}s`);
 }
-function brakeClear() {
-  BRAKE = { until: 0, kind: "", hits: 0 };
-  saveBrake();
-}
-function brakeNote(status, text) {
+function brakeNote(status, text, key) {
   if (status === 470 || status === 429 || (status === 403 && isCloudflareText(text))) {
-    brakeTrip(text, status);
+    brakeTrip(text, status, key);
   }
 }
-function brakeStatus() {
-  const ms = brakeRemainingMs();
-  return { blocked: ms > 0, remainingMs: ms, kind: BRAKE.kind, hits: BRAKE.hits, message: brakeCheck() || "" };
+function brakeReset(key) {
+  if (!key) return;
+  if (BRAKE.entries[key]) { delete BRAKE.entries[key]; saveBrake(); }
 }
+function brakeClear() {
+  BRAKE = { entries: {} };
+  saveBrake();
+}
+function brakeStatus() {
+  const now = Date.now();
+  const accounts = [];
+  let any = false;
+  for (const [k, e] of Object.entries(BRAKE.entries)) {
+    if (!e || !e.until) continue;
+    if (e.until > now) {
+      any = true;
+      accounts.push({ key: k, kind: e.kind, remainingMs: e.until - now, hits: e.hits || 0, message: brakeMessageFor(e.kind, e.until - now) });
+    }
+  }
+  const g = BRAKE.entries["__global__"];
+  const globalMs = g && g.until > now ? g.until - now : 0;
+  return { blocked: any, globalBlocked: globalMs > 0, remainingMs: globalMs, entries: accounts, message: globalMs > 0 ? brakeMessageFor("blocked", globalMs) : (accounts[0] ? accounts[0].message : "") };
+}
+/** 某账号是否在冷却中（给轮询跳过用）。 */
+function accountCooling(acc) {
+  if (!acc) return false;
+  if (brakeEntryActive("__global__")) return true;
+  return !!brakeEntryActive(acc.uuid);
+}
+
+// ---------------- 自动检查更新（GitHub Releases） ----------------
+let UPDATE_CACHE = { at: 0, data: null };
+function cmpVer(a, b) {
+  const pa = String(a || "").replace(/^v/i, "").split(/[.-]/).map(x => parseInt(x, 10) || 0);
+  const pb = String(b || "").replace(/^v/i, "").split(/[.-]/).map(x => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d > 0 ? 1 : -1;
+  }
+  return 0;
+}
+async function checkUpdate(force = false) {
+  if (!force && UPDATE_CACHE.data && Date.now() - UPDATE_CACHE.at < 60 * 60 * 1000) return UPDATE_CACHE.data;
+  const out = { current: VERSION, latest: "", hasUpdate: false, url: "", notes: "", error: "", checkedAt: Date.now() };
+  try {
+    const r = await rawRequest(PROXY_URL, "api.github.com", "GET", `/repos/${UPDATE_REPO}/releases/latest`, {
+      "User-Agent": "dia-proxy/" + VERSION, "Accept": "application/vnd.github+json", "Connection": "close",
+    });
+    const raw = await readResp(r);
+    r.destroy();
+    if (r.status !== 200) throw new Error("github HTTP " + r.status);
+    const j = JSON.parse(raw.toString());
+    out.latest = String(j.tag_name || "").replace(/^v/i, "");
+    out.url = j.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`;
+    out.notes = String(j.body || "").slice(0, 600);
+    out.hasUpdate = cmpVer(out.latest, VERSION) > 0;
+  } catch (e) {
+    out.error = String(e.message || e);
+  }
+  UPDATE_CACHE = { at: Date.now(), data: out };
+  return out;
+}
+setInterval(() => { checkUpdate(true).catch(() => {}); }, 6 * 60 * 60 * 1000).unref?.();
+checkUpdate(false).then(u => {
+  if (u.hasUpdate) console.log(`[dia-proxy] 有新版本 v${u.latest}（当前 v${VERSION}）：${u.url}`);
+}).catch(() => {});
 
 async function ensureCf(host) {
   // always: do a GET to get cf_bm if absent
@@ -258,10 +349,10 @@ function refreshToken() {
 }
 
 async function doRefresh(acc) {
-  const bm = brakeCheck();
-  if (bm) throw new Error(bm);
   const a = acc || STATE();
   if (!a) throw new Error("no account");
+  const bm = brakeCheck(a.uuid);
+  if (bm) throw new Error(bm);
   const blob = signedBlob(a);
   const body = JSON.stringify({ refreshToken: a.refreshToken, deviceId: a.uuid, deviceSignature: blob });
   await ensureCf("account.diabrowser.engineering");
@@ -281,7 +372,7 @@ async function doRefresh(acc) {
   r.destroy();
   if (r.status !== 200) {
     const rt = raw.toString();
-    brakeNote(r.status, rt);
+    brakeNote(r.status, rt, a.uuid);
     throw new Error(`refreshToken HTTP ${r.status}: ${rt.slice(0,200)}`);
   }
   const j = JSON.parse(raw.toString());
@@ -290,6 +381,7 @@ async function doRefresh(acc) {
   if (res.refreshToken) a.refreshToken = res.refreshToken;
   if (res.userID) a.userID = res.userID;
   if (!a.email) a.email = emailFromToken(a.token);
+  brakeReset(a.uuid);
   persist();
   return a.token;
 }
@@ -355,6 +447,8 @@ function sealBody(plaintext, key, ctx, path) {
 
 async function ensureSessionKey(acc) {
   const a = acc || STATE();
+  const bm = brakeCheck(a.uuid);
+  if (bm) throw new Error(bm);
   const tok = await ensureToken(a);
   const f = fp(tok + "|" + a.uuid);
   const cached = sessionCaches.get(f);
@@ -382,7 +476,7 @@ async function ensureSessionKey(acc) {
   r.destroy();
   if (r.status !== 200) {
     const kt = raw.toString();
-    brakeNote(r.status, kt);
+    brakeNote(r.status, kt, a.uuid);
     throw new Error(`key-exchange HTTP ${r.status}: ${kt.slice(0,200)}`);
   }
   const kx = JSON.parse(raw.toString());
@@ -423,9 +517,9 @@ function defaultPayload(model, messages, extra = {}, acc = null) {
 }
 
 async function callDia(payloadObj, acc) {
-  const bm = brakeCheck();
-  if (bm) throw new Error(bm);
   const a = acc || STATE();
+  const bm = brakeCheck(a.uuid);
+  if (bm) throw new Error(bm);
   const tok = await ensureToken(a);
   const s = await ensureSessionKey(a);
   const ctx = crypto.randomBytes(CONTEXT_LEN);
@@ -480,9 +574,10 @@ async function callDia(payloadObj, acc) {
         }
       }
     } catch {}
-    brakeNote(r.status, text);
+    brakeNote(r.status, text, a.uuid);
     throw new Error(`dia HTTP ${r.status}: ${text.slice(0, 400)}`);
   }
+  brakeReset(a.uuid);
   return { r, key: s.key, ctx };
 }
 
@@ -763,7 +858,7 @@ function adminOrigin() {
 
 const ADMIN_HTML = (() => { try { return fs.readFileSync(ADMIN_HTML_PATH, "utf8"); } catch { return "<h1>admin.html missing</h1>"; } })();
 
-async function accountClientPost(host, path, payload, token, acc) {
+async function accountClientPost(host, path, payload, token, acc, brakeKey) {
   await ensureCf(host);
   const blob = acc ? signedBlob(acc) : "";
   const headers = {
@@ -781,16 +876,16 @@ async function accountClientPost(host, path, payload, token, acc) {
   const raw = await readResp(r);
   r.destroy();
   const text = raw.toString();
-  brakeNote(r.status, text);
+  brakeNote(r.status, text, brakeKey || (acc && acc.uuid) || "login");
   return { status: r.status, text };
 }
 
 /** POST /subscription/v2/usage —— 试用额度（trialLimit.currentSession 已用百分比）。 */
 async function fetchUsage(acc) {
-  const bm = brakeCheck();
-  if (bm) throw new Error(bm);
   const a = acc || STATE();
   if (!a) throw new Error("no account");
+  const bm = brakeCheck(a.uuid);
+  if (bm) throw new Error(bm);
   const token = await ensureToken(a);
   const r = await accountClientPost("account.diabrowser.engineering", "/subscription/v2/usage", {}, token, a);
   if (r.status !== 200) throw new Error(`usage HTTP ${r.status}: ${r.text.slice(0, 200)}`);
@@ -825,7 +920,7 @@ async function fetchUsage(acc) {
 }
 
 async function adminBeginLogin(email) {
-  const bm = brakeCheck();
+  const bm = brakeCheck("login");
   if (bm) throw new Error(bm);
   email = String(email || "").trim();
   if (!email.includes("@")) throw new Error("需要一个邮箱");
@@ -846,7 +941,7 @@ async function adminBeginLogin(email) {
 }
 
 async function adminCompleteLogin(email, state, callback) {
-  const bm = brakeCheck();
+  const bm = brakeCheck("login");
   if (bm) throw new Error(bm);
   const cb = parseCallback(callback, state || "");
   if (!cb.code) throw new Error("回调里没有 code");
@@ -979,6 +1074,12 @@ async function handleAdmin(req, res, path, method) {
       poll: !!STORE.poll,
       accounts: getAccounts().map(a => ({ ...a })),
     });
+  }
+  if (method === "GET" && path === "/admin/api/update") {
+    try {
+      const force = u.searchParams.get("force") === "1";
+      return sendJson(res, 200, { ok: true, ...(await checkUpdate(force)) });
+    } catch (e) { return sendJson(res, 500, { ok: false, error: String(e.message || e) }); }
   }
   if (method === "GET" && path === "/admin/api/brake") {
     return sendJson(res, 200, { ok: true, ...brakeStatus() });
